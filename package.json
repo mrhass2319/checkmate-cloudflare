@@ -59,6 +59,6 @@
     "check:release": "node scripts/check-release.mjs"
   },
   "devDependencies": {
-    "wrangler": "^4.45.0"
+    "wrangler": "^4.177.0"
   }
 }
