@@ -132,7 +132,7 @@ This builds all three packages, type-checks the Worker and probe, runs unit and 
 
 ## Documentation
 
-Start with the [project wiki](docs/wiki/Home.md):
+Start with the [project wiki](https://github.com/mrhass2319/checkmate-cloudflare/wiki); editable source copies live in `docs/wiki/`:
 
 - [First setup and recovery](docs/wiki/First-Setup.md)
 - [Cloudflare Workers deployment and Git builds](docs/wiki/Cloudflare-Workers.md)

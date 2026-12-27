@@ -53,8 +53,8 @@ jobs:
       - name: Check release files
         run: npm run check:release
 
-      - name: Audit production dependencies
+      - name: Audit runtime and build dependencies
         run: |
           for package in . client worker probe; do
-            npm --prefix "$package" audit --omit=dev --audit-level=high
+            npm --prefix "$package" audit --audit-level=high
           done
