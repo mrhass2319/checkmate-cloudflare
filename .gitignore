@@ -1,0 +1,38 @@
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+
+# Dependencies and generated output
+node_modules/
+client/dist/
+worker/dist/
+probe/dist/
+*.tsbuildinfo
+*.log
+coverage/
+test-results/
+
+# Cloudflare and local runtime state
+.wrangler/
+.integration-state-*/
+.browser-state-*/
+.browser-test/
+.playwright/
+
+# Secrets: only explicitly named examples may be committed
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+private-node.env
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local deployment overrides and archives
+worker/wrangler.local.jsonc
+*.zip

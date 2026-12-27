@@ -1,0 +1,53 @@
+{
+  "name": "checkmate-protocol-probe",
+  "version": "3.13.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24",
+    "npm": ">=11"
+  },
+  "scripts": {
+    "build": "npm run typecheck && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json && mkdir -p dist/vendor/service/protos && cp src/vendor/service/protos/health.proto dist/vendor/service/protos/health.proto",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.3",
+    "@grpc/proto-loader": "^0.8.0",
+    "dockerode": "5.0.0",
+    "gamedig": "5.3.3",
+    "got": "^16.1.0",
+    "hpagent": "1.2.0",
+    "jmespath": "^0.16.0",
+    "nodemailer": "^10.3.1",
+    "ping": "0.4.4",
+    "re2": "^1.24.1",
+    "ssl-checker": "2.0.10",
+    "tldts": "^7.4.10",
+    "tough-cookie": "5.1.2",
+    "whoiser": "^1.18.0",
+    "ws": "^8.19.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/dockerode": "^4.0.0",
+    "@types/express": "^5.0.3",
+    "@types/gamedig": "^5.0.3",
+    "@types/jmespath": "^0.15.2",
+    "@types/node": "24.5.2",
+    "@types/nodemailer": "8.0.1",
+    "@types/ping": "0.4.4",
+    "@types/ws": "^8.18.1",
+    "tsc-alias": "1.8.16",
+    "tsx": "4.20.5",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.0"
+  },
+  "overrides": {
+    "fast-xml-parser": "5.12.2",
+    "tar": "8.2.2"
+  }
+}

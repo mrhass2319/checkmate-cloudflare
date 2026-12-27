@@ -1,0 +1,31 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "checkmate",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-11-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/config.js", "/livez", "/readyz", "/metrics", "/uploads/*"]
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "checkmate",
+    "migrations_dir": "./migrations"
+  }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "checkmate-files" }],
+  "vars": {
+    "CLIENT_HOST": "http://127.0.0.1:8787",
+    "TOKEN_TTL_SECONDS": "43200",
+    "CHECK_BATCH_SIZE": "100",
+    "CHECK_CONCURRENCY": "6",
+    "CHECK_TIMEOUT_MS": "30000",
+    "RETENTION_DAYS": "30",
+    "TELEMETRY_ENABLED": "false",
+    "STATUS_PAGE_THEMES_ENABLED": "true"
+  },
+  "observability": { "enabled": false }
+}

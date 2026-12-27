@@ -1,0 +1,26 @@
+name: Feature request
+description: Propose an improvement with clear scope and operational impact
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and use case
+      description: What are you trying to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest useful change and alternatives considered.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Security, cost, and deployment impact
+      description: Consider Worker usage, D1/R2, private networking, permissions, and migration needs.
+    validations:
+      required: true

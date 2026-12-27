@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a reproducible problem in the Cloudflare adaptation
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include passwords, application secrets, tokens, private target addresses, account IDs, or production data. Suspected vulnerabilities belong in a private Security Advisory.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Provide a minimal, sanitized sequence.
+      placeholder: |
+        1. Deploy commit …
+        2. Configure …
+        3. Observe …
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or release
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - React client
+        - Cloudflare Worker / API
+        - D1 / R2 / migrations
+        - Private monitoring node
+        - Status pages / custom domains
+        - Deployment / repository builds
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized diagnostics
+      description: Include relevant errors and request IDs with all sensitive values removed.
+      render: text

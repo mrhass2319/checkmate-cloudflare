@@ -1,0 +1,53 @@
+name: checkmate-private-node
+
+services:
+  probe:
+    build:
+      context: .
+    image: checkmate-private-node:3.13.1
+    restart: unless-stopped
+    environment:
+      PROBE_SECRET: ${PROBE_SECRET:?Set an independent random PROBE_SECRET}
+      HOST: 0.0.0.0
+      PORT: 8080
+      NODE_ENV: production
+    expose:
+      - "8080"
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    networks:
+      - monitoring
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:?Set the remotely managed TUNNEL_TOKEN}
+    depends_on:
+      probe:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge

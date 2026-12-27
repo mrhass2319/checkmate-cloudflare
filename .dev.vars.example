@@ -1,0 +1,7 @@
+# Local development only. Generate independent random values for every environment.
+JWT_SECRET=
+ENCRYPTION_KEY=
+# Optional: enables ping, TCP, UDP, gRPC, custom DNS, Docker, proxies, RE2, SMTP, WHOIS and certificates.
+# PROBE_URL=https://probe.example.com
+# PROBE_SECRET=replace-with-an-independent-32-byte-random-secret
+# PAGESPEED_API_KEY=optional-google-pagespeed-key

@@ -1,0 +1,31 @@
+Checkmate for Cloudflare Workers
+Copyright (c) BlueWave Labs and respective contributors
+
+UPSTREAM ATTRIBUTION
+
+This project is an independent adaptation of Checkmate 3.13.1 by BlueWave Labs:
+https://github.com/bluewave-labs/Checkmate
+
+The original Checkmate source is distributed under the GNU Affero General
+Public License version 3. The complete license text is preserved in LICENSE.
+This notice does not replace or modify any license terms.
+
+ADAPTATION SUMMARY
+
+The Cloudflare adaptation replaces the MongoDB/Node.js control plane and job
+queue with a Hono API on Cloudflare Workers, D1, R2, Workers Static Assets,
+and Cron Triggers. It adds tenant-scoped D1 persistence, an authenticated
+private-node API, exact-host status-page routing, configurable tag grouping,
+and Cloudflare deployment/build tooling. The React client and protocol
+providers retain substantial upstream source and design.
+
+THIRD-PARTY NOTICES
+
+The Checkmate logo incorporates an adapted chess-piece silhouette by Cburnett,
+licensed under CC BY-SA 3.0. The original attribution and modification notice
+are preserved in client/NOTICE. Dependencies and other bundled assets retain
+their respective licenses and notices.
+
+This is an independent adaptation and is not endorsed by Cloudflare, Inc. or
+BlueWave Labs. Cloudflare and Checkmate names and marks belong to their
+respective owners.

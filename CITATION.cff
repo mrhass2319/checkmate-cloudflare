@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this Cloudflare adaptation, cite it and the original Checkmate project."
+title: "Checkmate for Cloudflare Workers"
+type: software
+license: AGPL-3.0
+version: 3.13.1
+date-released: "2026-12-27"
+repository-code: "https://github.com/mrhass2319/checkmate-cloudflare"
+abstract: "An independent Cloudflare Workers adaptation of BlueWave Labs Checkmate, using D1, R2, Static Assets, Cron Triggers, and an authenticated private monitoring node."
+references:
+  - type: software
+    title: "Checkmate"
+    authors:
+      - name: "BlueWave Labs"
+    repository-code: "https://github.com/bluewave-labs/Checkmate"
+    license: AGPL-3.0
+    version: 3.13.1
+    abstract: "The original open-source monitoring and status-page application on which this adaptation is based."
