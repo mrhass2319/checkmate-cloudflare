@@ -40,7 +40,7 @@
 		"dayjs": "1.11.13",
 		"html2canvas": "^1.4.1",
 		"human-interval": "2.0.1",
-		"i18next": "26.3.4",
+		"i18next": "27.2.16",
 		"joi": "^17.13.9",
 		"lucide-react": "^0.562.0",
 		"maplibre-gl": "^6.16.0",
