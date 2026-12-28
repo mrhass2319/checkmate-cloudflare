@@ -1,0 +1,11 @@
+title = "Checkmate public export secret scanning"
+
+# Only these exact published, non-production values are exempt. No file or
+# directory is excluded, and no broader pattern is allowlisted.
+[allowlist]
+description = "Deterministic test vectors and documented Pushover placeholders"
+stopwords = [
+  "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+  "azGDORePK8gMaC0QOYAMyEEuzJnyUi",
+  "uQiRzpo4DXghDmr9QzzfQu27cmVRsG",
+]
