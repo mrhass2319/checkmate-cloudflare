@@ -32,7 +32,7 @@
 		"@hookform/resolvers": "5.2.2",
 		"@mui/lab": "7.0.0",
 		"@mui/material": "7.3.7",
-		"@mui/x-charts": "7.29.1",
+		"@mui/x-charts": "9.20.0",
 		"@mui/x-date-pickers": "7.29.4",
 		"@reduxjs/toolkit": "2.7.0",
 		"@types/maplibre-gl": "^1.13.2",
