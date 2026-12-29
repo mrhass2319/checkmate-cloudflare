@@ -37,7 +37,7 @@
     "@types/express": "^5.0.3",
     "@types/gamedig": "^5.0.3",
     "@types/jmespath": "^0.15.2",
-    "@types/node": "24.5.2",
+    "@types/node": "26.6.12",
     "@types/nodemailer": "8.0.1",
     "@types/ping": "0.4.4",
     "@types/ws": "^8.18.1",
