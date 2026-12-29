@@ -43,7 +43,7 @@
 		"i18next": "26.3.4",
 		"joi": "^17.13.9",
 		"lucide-react": "^0.562.0",
-		"maplibre-gl": "^6.16.0",
+		"maplibre-gl": "^6.23.1",
 		"mui-color-input": "^7.0.0",
 		"pretty-bytes": "^7.1.0",
 		"pretty-ms": "^9.3.0",
