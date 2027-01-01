@@ -4,11 +4,14 @@ import { jwtMiddleware, registerAuthRoutes, roles } from "./auth";
 import { runDueMonitors } from "./check-engine";
 import { Store } from "./db";
 import { securityMiddleware, type Env } from "./env";
+import { registerEmailTemplateRoutes } from "./email-customization";
 import { registerHeartbeatRoutes } from "./heartbeat";
 import { registerMonitorRoutes } from "./monitors";
 import { registerNotificationRoutes } from "./notifications";
+import { originError, probeNodeAvailable, registerProbeNodeRoutes } from "./probe-nodes";
 import { registerResourceRoutes } from "./resources";
 import { registerStatusPageRoutes } from "./status-pages";
+import { processSubscriberDeliveries, registerSubscriberRoutes } from "./subscribers";
 import { fail, HttpError, nowIso, ok } from "./utils";
 
 export const app = new Hono<Env>();
@@ -23,9 +26,11 @@ function configurationError(env: Env["Bindings"]): string | null {
     if (!["http:", "https:"].includes(client.protocol) || client.username || client.password) return "CLIENT_HOST is invalid";
     if (client.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(client.hostname)) return "CLIENT_HOST must use HTTPS";
     if (env.PROBE_URL) {
-      const probe = new URL(env.PROBE_URL);
-      if (probe.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(probe.hostname)) return "PROBE_URL must use HTTPS";
+      const probe = new URL(env.PROBE_URL), probeError = originError(env.PROBE_URL, "https", "PROBE_URL");
+      if (probeError) return probeError;
       if (!env.PROBE_SECRET || env.PROBE_SECRET.length < 32) return "PROBE_SECRET must contain at least 32 characters";
+      if (Boolean(env.PROBE_ACCESS_CLIENT_ID) !== Boolean(env.PROBE_ACCESS_CLIENT_SECRET)) return "Both probe Access credentials are required";
+      if (env.PROBE_ACCESS_CLIENT_ID && probe.protocol !== "https:") return "Probe Access credentials require HTTPS";
     }
   } catch { return "Application URL configuration is invalid"; }
   return null;
@@ -52,17 +57,21 @@ app.use("/api/*", async (c, next) => {
 registerAuthRoutes(app);
 registerHeartbeatRoutes(app);
 registerStatusPageRoutes(app);
+registerSubscriberRoutes(app);
 registerMonitorRoutes(app);
 registerNotificationRoutes(app);
+registerEmailTemplateRoutes(app);
+registerProbeNodeRoutes(app);
 registerResourceRoutes(app);
 
 app.get("/livez", c => c.json({ success: true, status: "ok", timestamp: nowIso() }));
+app.get("/api/v1/health", c => c.json({ status: "OK" }));
 app.get("/readyz", async c => {
   const error = configurationError(c.env);
   if (error) return c.json({ success: false, status: "not_ready" }, 503);
   try { await c.env.DB.prepare("SELECT 1 AS ready").first(); }
   catch { return c.json({ success: false, status: "not_ready" }, 503); }
-  return c.json({ success: true, status: "ready", database: "ok", protocolProbeConfigured: Boolean(c.env.PROBE_URL) });
+  return c.json({ success: true, status: "ready", database: "ok", protocolProbeConfigured: await probeNodeAvailable(new Store(c.env)) });
 });
 app.get("/metrics", jwtMiddleware, roles("admin", "superadmin"), async c => {
   const teamId = c.get("user")!.teamId;
@@ -95,6 +104,8 @@ app.notFound(c => c.req.path.startsWith("/api/") ? fail(c, "Route not found", 40
 export default {
   fetch: app.fetch,
   scheduled(_event: ScheduledEvent, env: Env["Bindings"], context: ExecutionContext) {
-    context.waitUntil(runDueMonitors(env));
+    context.waitUntil(runDueMonitors(env).finally(() => processSubscriberDeliveries(env).catch(error => {
+      console.error(JSON.stringify({ level: "error", message: "Subscriber delivery failed", errorMessage: String(error instanceof Error ? error.message : error).slice(0, 500) }));
+    })));
   },
 };

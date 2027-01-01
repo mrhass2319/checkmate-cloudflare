@@ -65,9 +65,10 @@ The Worker stores normalized results from both execution paths in the same D1 ta
 | HTTP(S), WebSocket handshake, heartbeat, Globalping, PageSpeed API | ✅ | Selected checks can be node-routed |
 | Uptime history, notifications over HTTPS, public status pages | ✅ | Results flow back to D1 |
 | Capture hardware and container telemetry | ✅ for reachable HTTPS agents | ✅ for private agents |
-| Ping, arbitrary TCP/UDP, gRPC, custom DNS, RE2 matching | — | ✅ |
-| Docker socket/mTLS, TLS certificate and WHOIS checks | — | ✅ |
-| SMTP email, including invitations and password recovery | — | ✅ required |
+| Public ping, TCP, gRPC-Web, DNS, and RE2 matching | ✅ with protocol-specific limits | ✅ for private targets and native protocols |
+| Docker socket/mTLS, raw UDP, and private TLS inspection | — | ✅ |
+| Public certificate and domain expiry | ✅ optional Browser Run and RDAP | ✅ TLS inspection and WHOIS |
+| Email alerts, invitations, and password recovery | ✅ secure SMTP or Resend HTTPS | ✅ for legacy or private SMTP relays |
 | Multiple exact-match status-page hostnames | Within platform/account limits | No node involvement |
 
 ✅ means implemented in this source tree, **not a guarantee that every external provider has passed a live production test**. Ping, protocols, SMTP, Capture, Docker, WHOIS, certificate, Globalping, and third-party notification delivery should be tested against your own infrastructure. See the complete [feature parity and limitations matrix](docs/wiki/Feature-Parity.md).
@@ -109,7 +110,7 @@ Tags can organize selected monitors into ordered, one-column sections while pres
 
 Cloudflare Tunnel is the supported connector because Workers cannot join a WireGuard network. The private node makes an outbound Tunnel connection; the Worker sends bounded, signed HTTPS requests to it. HMAC-SHA256 signatures cover a timestamp, nonce, and raw request body, with replay protection and independent secrets.
 
-Follow the hardened [private monitoring node guide](docs/wiki/Private-Monitoring-Node.md) before enabling Docker socket access, private targets, or SMTP.
+Follow the [private monitoring node guide](docs/wiki/Private-Monitoring-Node.md) for private targets or Docker socket access, and the [email setup guide](docs/wiki/Operations-and-Troubleshooting.md) for SMTP.
 
 ## Security by default
 

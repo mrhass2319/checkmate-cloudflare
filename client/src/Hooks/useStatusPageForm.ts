@@ -41,6 +41,7 @@ export const useStatusPageForm = ({
 			showUptimePercentage: data?.showUptimePercentage ?? true,
 			showAdminLoginLink: data?.showAdminLoginLink ?? false,
 			showInfrastructure: data?.showInfrastructure ?? false,
+			subscriptionsEnabled: data?.subscriptionsEnabled ?? false,
 			groupMonitorsByTag: data?.groupMonitorsByTag ?? false,
 			tagGroupOrder: data?.tagGroupOrder ?? [],
 			hiddenTagIds: data?.hiddenTagIds ?? [],

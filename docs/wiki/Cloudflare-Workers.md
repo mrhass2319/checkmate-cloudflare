@@ -89,7 +89,7 @@ openssl rand -base64 32
 
 Put the first generated value in `JWT_SECRET` and the second in `ENCRYPTION_KEY`. Do not place these values in `vars`, `.dev.vars.example`, client environment variables, GitHub Actions logs, or source control. Back up `ENCRYPTION_KEY` securely offline. Losing it makes stored notification, proxy, SMTP, monitor, PageSpeed, and Docker private-key credentials undecryptable. Changing it requires re-entering those credentials.
 
-For a private node, configure a third independent `PROBE_SECRET` and the HTTPS `PROBE_URL` as described in the [private-node guide](Private-Monitoring-Node.md). An optional Google PageSpeed key can be stored as `PAGESPEED_API_KEY`.
+Private nodes are added in Settings → Private nodes, each with its own independent signing secret stored encrypted in D1, as described in the [private-node guide](Private-Monitoring-Node.md). The legacy `PROBE_URL`/`PROBE_SECRET` Worker settings still work as a read-only fallback node. An optional Google PageSpeed key can be stored as `PAGESPEED_API_KEY`.
 
 ### 4. Verify, migrate, and deploy
 
@@ -126,7 +126,8 @@ For an existing deployment, set these under **Worker → Settings → Build → 
 | `CHECKMATE_R2_BUCKET_NAME` | Plain or secret | Retain the intended bucket |
 | `CHECKMATE_CLIENT_HOST` | Plain | Preserve the exact admin HTTPS origin |
 | `CHECKMATE_RETENTION_DAYS` | Plain | Preserve deployment-specific retention; otherwise the template default is 30 |
-| `CHECKMATE_PROBE_URL` | Plain | Optional existing Tunnel/probe HTTPS origin |
+| `CHECKMATE_PROBE_URL` | Plain | Optional legacy Tunnel/probe HTTPS origin; prefer Settings → Private nodes |
+| `CHECKMATE_PROBE_VPC_SERVICES` | Plain | Optional `PROBE_VPC_<NAME>=<VPC service ID>` pairs, comma-separated, added as Workers VPC bindings for private nodes |
 
 The script writes these values into the CI checkout only and logs override categories, never values. Runtime `JWT_SECRET`, `ENCRYPTION_KEY`, and `PROBE_SECRET` remain Worker secrets; Cloudflare deployments preserve existing secret values.
 
@@ -141,14 +142,15 @@ Disable previews unless each preview receives isolated D1/R2 resources and indep
 | Variable | Default | Notes |
 |---|---:|---|
 | `TOKEN_TTL_SECONDS` | `43200` | 12-hour application token lifetime |
-| `CHECK_BATCH_SIZE` | `100` | Maximum due monitors selected per scheduled batch |
-| `CHECK_CONCURRENCY` | `6` | Bounded simultaneous check execution |
+| `CHECK_BATCH_SIZE` | `4` | Maximum due monitors selected per scheduled batch |
+| `CHECK_CONCURRENCY` | `2` | Bounded simultaneous check execution |
 | `CHECK_TIMEOUT_MS` | `30000` | Check timeout |
+| `SUBSCRIBER_EMAIL_BATCH` | `5` | Status-page subscriber emails sent per cron invocation (maximum 25) |
 | `RETENTION_DAYS` | `30` | Public template default; private builds can override |
 | `TELEMETRY_ENABLED` | `false` | Keep disabled unless explicitly required |
 | `STATUS_PAGE_THEMES_ENABLED` | `true` | Enables status-page themes |
 
-Reduce batch/concurrency for your Cloudflare plan, target capacity, and outbound-subrequest budget. More due monitors than a batch can process are handled in later invocations.
+The defaults are intended as a starting point for Workers Free. Measure CPU, D1 row writes, and scheduler lag before increasing batch or concurrency. Due monitors that exceed the batch size are handled in later invocations. See the [Free-plan notes](Feature-Parity.md#running-on-workers-free).
 
 ## Custom domains and routes
 

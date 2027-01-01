@@ -9,6 +9,8 @@ interface UseSettingsFormOptions {
 export const useSettingsForm = ({ data = null }: UseSettingsFormOptions = {}) => {
 	return useMemo(() => {
 		const defaults: SettingsFormInput = {
+			systemEmailTransport: data?.systemEmailTransport ?? (data?.systemEmailHost ? "probe" : "smtp"),
+			systemEmailAuth: data?.systemEmailAuth ?? "password",
 			systemEmailIgnoreTLS: data?.systemEmailIgnoreTLS ?? false,
 			systemEmailRequireTLS: data?.systemEmailRequireTLS ?? false,
 			systemEmailRejectUnauthorized: data?.systemEmailRejectUnauthorized ?? true,

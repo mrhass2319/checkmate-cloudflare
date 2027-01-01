@@ -30,10 +30,16 @@ const baseSchema = z.object({
 		.max(50, "Monitor name must be at most 50 characters"),
 	description: z.string().optional(),
 	executionLocation: z.enum(MonitorExecutionLocations),
+	// The form uses "" for "use the default node"; the API expects null.
+	probeNodeId: z
+		.string()
+		.nullable()
+		.transform((value) => value || null)
+		.optional(),
 	interval: z
 		.number()
 		.int("Interval must be a whole number of milliseconds")
-		.min(MIN_MONITOR_INTERVAL_MS, "Interval must be at least 10 seconds")
+		.min(MIN_MONITOR_INTERVAL_MS, "Interval must be at least one minute")
 		.register(monitorStepRegistry, { step: 1 }),
 	notifications: z.array(z.string()).register(monitorStepRegistry, { step: 1 }),
 	tags: z.array(z.string()).register(monitorStepRegistry, { step: 1 }),
@@ -234,10 +240,9 @@ const dnsSchema = baseSchema.extend({
 		.regex(hostnamePattern, "Enter a valid domain (e.g. www.example.com)"),
 	dnsServer: z
 		.string()
-		.min(1, "DNS server is required")
 		.refine(
-			(v) => z.ipv4().safeParse(v).success || z.ipv6().safeParse(v).success,
-			"Enter a valid IPv4 or IPv6 address (e.g. 8.8.8.8)"
+			(v) => !v || z.ipv4().safeParse(v).success || z.ipv6().safeParse(v).success || z.url({ protocol: /^https$/ }).safeParse(v).success,
+			"Enter an HTTPS DNS endpoint or a resolver IP, or leave blank for Cloudflare DNS"
 		),
 	dnsRecordType: z.enum(DnsRecordTypes),
 });

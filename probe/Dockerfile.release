@@ -1,0 +1,55 @@
+# syntax=docker/dockerfile:1
+ARG LIBC=glibc
+
+FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS build-glibc
+RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 && rm -rf /var/lib/apt/lists/*
+
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS build-musl
+RUN apk add --no-cache g++ linux-headers make python3
+
+FROM build-${LIBC} AS package
+ARG LIBC
+ARG TARGETARCH
+WORKDIR /build
+COPY probe/package.json probe/package-lock.json ./
+# Compile RE2 against this image's Node headers and libc, not its GitHub prebuild.
+RUN RE2_DOWNLOAD_FORCE_BUILD=1 npm_package_config_node_gyp_nodedir=/usr/local npm ci --no-audit --no-fund
+COPY probe/tsconfig.json probe/tsconfig.build.json ./
+COPY probe/src ./src
+RUN npm run build && npm prune --omit=dev --ignore-scripts --offline --no-audit --no-fund \
+    && find node_modules/re2/build -type f ! -path node_modules/re2/build/Release/re2.node -delete
+COPY LICENSE NOTICE ./
+ADD --chmod=0644 --checksum=sha256:0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b https://raw.githubusercontent.com/nodejs/node/v24.24.0/LICENSE ./NODE-LICENSE
+RUN set -eu; \
+    case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=arm64 ;; *) exit 2 ;; esac; \
+    name="checkmate-probe-$(node -p 'require("./package.json").version')-linux-${arch}-${LIBC}"; \
+    mkdir -p "/bundle/$name/bin" /out; \
+    cp /usr/local/bin/node "/bundle/$name/bin/node"; \
+    cp -R dist node_modules package.json LICENSE NOTICE NODE-LICENSE "/bundle/$name/"; \
+    tar -C /bundle -czf "/out/$name.tar.gz" "$name"; \
+    cd /out; \
+    sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS verify-glibc
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 libstdc++6 && rm -rf /var/lib/apt/lists/*
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS verify-musl
+RUN apk add --no-cache libatomic libstdc++
+
+FROM verify-${LIBC} AS smoke
+ARG LIBC
+ARG TARGETARCH
+COPY --from=package /out /out
+COPY probe/release/smoke.mjs /verify/smoke.mjs
+WORKDIR /verify
+RUN mkdir run && chown 65534:65534 run
+USER 65534:65534
+RUN --network=none set -eu; \
+    cd /out; \
+    sha256sum -c ./*.tar.gz.sha256; \
+    tar -xzf ./*.tar.gz -C /verify/run; \
+    cd /verify/run/checkmate-probe-*; \
+    ./bin/node /verify/smoke.mjs "$TARGETARCH" "$LIBC"
+
+FROM scratch AS release
+COPY --from=smoke /out/ /

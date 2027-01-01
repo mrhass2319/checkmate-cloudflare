@@ -72,6 +72,8 @@ import {
 import { FormSliderField } from "@/Components/inputs/forms/FormSliderField";
 import { FormSwitchField } from "@/Components/inputs/forms/FormSwitchField";
 import type { ProxyResponse } from "@/Types/Proxy";
+import { PROBE_NODES_ENDPOINT, type ProbeNodesResponse } from "@/Types/ProbeNode";
+import { useIsAdmin } from "@/Hooks/useIsAdmin";
 import { formatDuration } from "@/Utils/TimeUtils";
 import { toHeartbeatSlug } from "@/Utils/heartbeat";
 
@@ -348,6 +350,9 @@ const CreateMonitorPage = () => {
 	const { data: games } = useGet<GamesMap>("/monitors/games");
 	const { data: tags } = useGet<Tag[]>("/tags/team");
 	const { data: proxies } = useGet<ProxyResponse[]>("/proxies/team");
+	const isAdmin = useIsAdmin();
+	// Node management is admin-only; others keep the stored assignment without a picker.
+	const { data: probeNodes } = useGet<ProbeNodesResponse>(isAdmin ? PROBE_NODES_ENDPOINT : null);
 	const { data: appSettings } = useGet<AppSettingsResponse>("/settings");
 
 	const { schema, defaults } = useMonitorForm({
@@ -375,6 +380,7 @@ const CreateMonitorPage = () => {
 	const isCaptureDocker = watchedType === "docker" && isCaptureDockerUrl(watchedUrl);
 	const watchedMethod = watch("method") as HttpMethod | undefined;
 	const watchedProxyMode = watch("proxyMode") as ProxyMode | undefined;
+	const watchedExecutionLocation = watch("executionLocation");
 	const watchedUseAdvancedMatching = watch("useAdvancedMatching") as boolean;
 	const watchGeoCheckEnabled = watch("geoCheckEnabled") as boolean;
 	const watchedInterval = watch("interval");
@@ -631,8 +637,22 @@ const CreateMonitorPage = () => {
 		[proxies]
 	);
 
+	const probeNodeOptions = useMemo(() => {
+		const nodes = probeNodes?.nodes ?? [];
+		const defaultNode = nodes.find((node) => node.isDefault);
+		return [
+			{
+				value: "",
+				label: defaultNode
+					? t("pages.createMonitor.form.general.option.probeNode.default", { name: defaultNode.name })
+					: t("pages.createMonitor.form.general.option.probeNode.defaultUnnamed"),
+			},
+			...nodes.map((node) => ({ value: node.id, label: node.name })),
+		];
+	}, [probeNodes, t]);
+
 	const executionLocationOptions = useMemo(
-		() => MonitorExecutionLocations.filter((location) => !requiresMonitoringNode(watchedType) || location === "node").map((location) => ({
+		() => MonitorExecutionLocations.filter((location) => !requiresMonitoringNode(watchedType) || location === "node" || (isCaptureDocker && watchedUrl.startsWith("https://"))).map((location) => ({
 			value: location,
 			label: t(`pages.createMonitor.form.general.option.executionLocation.value.${location}`, {
 				defaultValue: location === "worker" ? "Cloudflare Worker" : "Private monitoring node",
@@ -643,7 +663,7 @@ const CreateMonitorPage = () => {
 					: "Run checks from your infrastructure through the authenticated Cloudflare Tunnel-connected node.",
 			}),
 		})),
-		[t, watchedType]
+		[t, watchedType, isCaptureDocker, watchedUrl]
 	);
 
 	return (
@@ -758,6 +778,15 @@ const CreateMonitorPage = () => {
 										name="executionLocation"
 										options={executionLocationOptions}
 										fieldLabel={t("pages.createMonitor.form.general.option.executionLocation.label", { defaultValue: "Run checks from" })}
+									/>
+								)}
+								{!isHeartbeat && watchedExecutionLocation === "node" && probeNodes && (
+									<FormSelectField
+										name="probeNodeId"
+										fieldLabel={t("pages.createMonitor.form.general.option.probeNode.label")}
+										helperText={t("pages.createMonitor.form.general.option.probeNode.description")}
+										options={probeNodeOptions}
+										fallbackValue=""
 									/>
 								)}
 								{/* Proxy fields - only shown for HTTP */}

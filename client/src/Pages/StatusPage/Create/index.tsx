@@ -30,6 +30,7 @@ import { mutate } from "swr";
 import { HeaderConfigStatusControls } from "./Components/HeaderConfigStatusControls";
 import { ThemePicker } from "./Components/ThemePicker";
 import { TagGroupingSettings } from "./Components/TagGroupingSettings";
+import { SubscriptionSettings } from "./Components/SubscriptionSettings";
 import { FormSwitchField } from "@/Components/inputs/forms/FormSwitchField";
 import { FormTextField } from "@/Components/inputs/forms/FormTextField";
 import { FormMultiSelectField } from "@/Components/inputs/forms/FormMultiSelectField";
@@ -192,6 +193,7 @@ const CreateStatusPage = () => {
 		fd.append("showUptimePercentage", String(data.showUptimePercentage));
 		fd.append("showAdminLoginLink", String(data.showAdminLoginLink));
 		fd.append("showInfrastructure", String(data.showInfrastructure));
+		fd.append("subscriptionsEnabled", String(data.subscriptionsEnabled));
 		fd.append("groupMonitorsByTag", String(data.groupMonitorsByTag));
 		fd.append("tagGroupOrder", JSON.stringify(data.tagGroupOrder));
 		fd.append("hiddenTagIds", JSON.stringify(data.hiddenTagIds));
@@ -407,6 +409,15 @@ const CreateStatusPage = () => {
 									"pages.statusPages.form.customCSS.option.customCSS.placeholder"
 								)}
 							/>
+						}
+					/>
+				)}
+				{showStep(1) && (
+					<ConfigBox
+						title={t("pages.statusPages.form.subscriptions.title")}
+						subtitle={t("pages.statusPages.form.subscriptions.description")}
+						rightContent={
+							<SubscriptionSettings statusPageId={statusPageData?.statusPage?.id} />
 						}
 					/>
 				)}

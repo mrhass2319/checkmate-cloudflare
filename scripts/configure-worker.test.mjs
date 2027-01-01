@@ -65,6 +65,7 @@ test("private build overrides retain existing deployment settings without loggin
     CHECKMATE_CLIENT_HOST: "https://checkmate.workers.dev",
     CHECKMATE_PROBE_URL: "https://probe.workers.dev",
     CHECKMATE_RETENTION_DAYS: "21",
+    CHECKMATE_PROBE_VPC_SERVICES: "PROBE_VPC_HOME=11111111-2222-4333-8444-555555555555, PROBE_VPC_LAB=66666666-7777-4888-9999-aaaaaaaaaaaa",
   };
   const result = run(current, ["--require-production-origin"], values);
   assert.equal(result.status, 0, result.stderr);
@@ -76,6 +77,20 @@ test("private build overrides retain existing deployment settings without loggin
   assert.equal(config.vars.CLIENT_HOST, values.CHECKMATE_CLIENT_HOST);
   assert.equal(config.vars.PROBE_URL, values.CHECKMATE_PROBE_URL);
   assert.equal(config.vars.RETENTION_DAYS, "21");
+  assert.deepEqual(config.vpc_services, [
+    { binding: "PROBE_VPC_HOME", service_id: "11111111-2222-4333-8444-555555555555" },
+    { binding: "PROBE_VPC_LAB", service_id: "66666666-7777-4888-9999-aaaaaaaaaaaa" },
+  ]);
+});
+
+test("invalid Workers VPC bindings fail closed", async t => {
+  const current = await fixture(t);
+  for (const value of ["PROBE_VPC_HOME=not-a-uuid", "OTHER=11111111-2222-4333-8444-555555555555", "PROBE_VPC_A=11111111-2222-4333-8444-555555555555,PROBE_VPC_A=11111111-2222-4333-8444-555555555555"]) {
+    const result = run(current, [], { CHECKMATE_PROBE_VPC_SERVICES: value });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /CHECKMATE_PROBE_VPC_SERVICES/);
+    assert.equal(result.stderr.includes("11111111"), false);
+  }
 });
 
 test("invalid private values fail closed without rewriting config", async t => {

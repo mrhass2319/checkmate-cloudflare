@@ -9,6 +9,8 @@ export interface Settings {
 	id: string;
 	checkTTL: number;
 	language: string;
+	systemEmailTransport?: "smtp" | "resend" | "probe";
+	systemEmailAuth?: "password" | "xoauth2" | "microsoft-oauth2";
 	systemEmailHost?: string;
 	systemEmailPort?: number;
 	systemEmailAddress?: string;

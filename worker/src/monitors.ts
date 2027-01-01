@@ -3,19 +3,25 @@ import { jwtMiddleware, roles } from "./auth";
 import { Store } from "./db";
 import type { AppContext } from "./env";
 import type { Check, Monitor } from "./types";
-import { MONITOR_TYPES, NODE_MONITOR_TYPES } from "./types";
+import { MONITOR_TYPES, requiresProtocolProbe } from "./types";
 import { asArray, body, bucketMs, clampInt, fail, HttpError, id, nowIso, numberParam, ok, param, rangeStart } from "./utils";
-import { callProbe } from "./check-engine";
+import { callProbe, probeNodeAvailable, resolveProbeNode } from "./probe-nodes";
 import { encrypt } from "./crypto";
+import { publicHostname } from "./public-network";
+import { publicHttpsEndpoint } from "./public-lookup-http";
+import { lookupDomainExpiry, RdapProviderError } from "./rdap";
+import { inspectPublicCertificate } from "./certificate";
 import demoMonitors from "./demoMonitors.json";
 
 const admin = roles("admin", "superadmin");
+const gamesFromNode = async (store: Store) => { try { return await callProbe(await resolveProbeNode(store), "games", {}); } catch { return {}; } };
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const monitorSchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: z.string().max(2000).optional(),
   type: z.enum(MONITOR_TYPES),
   executionLocation: z.enum(["worker", "node"]).default("worker"),
+  probeNodeId: z.union([z.string().max(64), z.null()]).optional().transform(value => value || null),
   url: z.string().max(4096).default(""),
   method: z.enum(["GET", "HEAD"]).default("GET"),
   interval: z.number().min(60_000).max(31_536_000_000).default(60_000),
@@ -68,7 +74,28 @@ async function input(c: AppContext, existing?: Monitor): Promise<Partial<Monitor
   if (value.method === "HEAD" && (value.useAdvancedMatching || value.jsonPath)) throw new HttpError(400, "HEAD checks cannot inspect response bodies");
   if (value.matchMethod === "regex" && /\\[1-9]|\(\?=|\(\?!|\(\?<=|\(\?<!/.test(value.expectedValue || "")) throw new HttpError(400, "Backreferences and lookaround are not supported");
   if (value.type === "heartbeat") value.executionLocation = "worker";
-  else if (NODE_MONITOR_TYPES.includes(value.type) || value.proxyMode === "custom" || value.matchMethod === "regex" || value.ignoreTlsErrors) value.executionLocation = "node";
+  else if (requiresProtocolProbe(value.type, value.url, value.dnsServer?.trim()) || value.proxyMode === "custom" || value.ignoreTlsErrors) value.executionLocation = "node";
+  if (value.executionLocation === "worker") value.probeNodeId = null;
+  else if (value.probeNodeId && value.probeNodeId !== existing?.probeNodeId && !(await probeNodeAvailable(new Store(c.env), value.probeNodeId))) throw new HttpError(400, "Select an available private node");
+  if (value.executionLocation === "worker" && value.matchMethod === "regex" && value.expectedValue?.length > 256) throw new HttpError(400, "Worker RE2 expressions are limited to 256 characters; use the private node for longer patterns");
+  if (value.type === "ping" && value.executionLocation === "worker" && !c.env.GLOBALPING_TOKEN) throw new HttpError(400, "Configure GLOBALPING_TOKEN or select the private monitoring node");
+  if (value.type === "dns") {
+    const resolver = String(value.dnsServer || "").trim();
+    value.dnsServer = resolver;
+    if (value.executionLocation === "worker" && resolver) {
+      try { publicHttpsEndpoint(resolver); } catch { throw new HttpError(400, "Enter a credential-free public HTTPS DNS resolver"); }
+    } else if (value.executionLocation === "node" && !z.ipv4().safeParse(resolver).success && !z.ipv6().safeParse(resolver).success) {
+      throw new HttpError(400, "Private node DNS checks require a resolver IP address");
+    }
+    if (["grpc", "docker"].includes(value.type) && value.executionLocation === "worker") {
+      try { publicHttpsEndpoint(value.url); } catch { throw new HttpError(400, "Enter a credential-free public HTTPS endpoint"); }
+      if (value.type === "docker" && !value.secret && !existing?.secret) throw new HttpError(400, "Authenticated Capture HTTPS requires a secret");
+    }
+  }
+  if (value.type === "port" && (!value.port || (value.executionLocation === "worker" && value.port === 25))) throw new HttpError(400, "Set a TCP port; port 25 requires the private monitoring node");
+  if (["ping", "port"].includes(value.type) && value.executionLocation === "worker") {
+    try { publicHostname(value.url); } catch { throw new HttpError(400, "Enter a public hostname or IP address without a path"); }
+  }
   if (value.secret && !value.secret.startsWith("v1.")) value.secret = await encrypt(c.env.ENCRYPTION_KEY, value.secret);
   if (value.dockerTlsKey && !value.dockerTlsKey.startsWith("v1.")) { value.dockerTlsKey = await encrypt(c.env.ENCRYPTION_KEY, value.dockerTlsKey); value.dockerTlsKeySet = true; }
   if (existing && !raw.dockerTlsKey) { value.dockerTlsKey = existing.dockerTlsKey; value.dockerTlsKeySet = existing.dockerTlsKeySet; }
@@ -181,9 +208,41 @@ export function registerMonitorRoutes(app: any) {
     return ok(c, "Geo checks retrieved successfully", { geoChecksCount: flat.length, geoChecks: flat.slice(page * rows, page * rows + rows) });
   });
 
-  app.get("/api/v1/monitors/certificate/:monitorId", async (c: AppContext) => { const monitor = await new Store(c.env).monitor(param(c, "monitorId"), c.get("user")!.teamId, true); if (!monitor) return fail(c, "Monitor not found", 404); const data = await callProbe(c.env, "certificate", { monitor }); return ok(c, "SSL certificate retrieved successfully", { certificateDate: data.validTo ? new Date(data.validTo).toISOString() : null }); });
-  app.get("/api/v1/monitors/domain/:monitorId", async (c: AppContext) => { const monitor = await new Store(c.env).monitor(param(c, "monitorId"), c.get("user")!.teamId, true); if (!monitor) return fail(c, "Monitor not found", 404); const data = await callProbe(c.env, "domain", { monitor }); return ok(c, "Domain expiry retrieved successfully", { domain: data.domain || null, expiryDate: data.expiryDate ? new Date(data.expiryDate).toISOString() : null }); });
-  app.get("/api/v1/monitors/games", async (c: AppContext) => ok(c, "Supported games retrieved successfully", c.env.PROBE_URL && c.env.PROBE_SECRET ? await callProbe(c.env, "games", {}) : {}));
+  app.get("/api/v1/monitors/certificate/:monitorId", async (c: AppContext) => {
+    const monitor = await new Store(c.env).monitor(param(c, "monitorId"), c.get("user")!.teamId);
+    if (!monitor) return fail(c, "Monitor not found", 404);
+    if (c.env.CERTIFICATE_BROWSER && monitor.executionLocation === "worker" && !monitor.ignoreTlsErrors) {
+      try {
+        const certificateDate = await inspectPublicCertificate(c.env.CERTIFICATE_BROWSER, c.env.CLIENT_HOST, monitor.url);
+        return ok(c, "Public edge certificate lookup completed", { certificateDate });
+      } catch {
+        return fail(c, "Public certificate inspection unavailable (check the HTTPS target and Browser Run quota)", 502);
+      }
+    }
+    const store = new Store(c.env);
+    if (!(await probeNodeAvailable(store, monitor.probeNodeId))) return fail(c, "Certificate inspection requires Browser Run or the private node", 503);
+    const data = await callProbe(await resolveProbeNode(store, monitor.probeNodeId), "certificate", { monitor: { url: monitor.url } });
+    return ok(c, "SSL certificate lookup completed", { certificateDate: data?.validTo ? new Date(data.validTo).toISOString() : null });
+  });
+  app.get("/api/v1/monitors/domain/:monitorId", async (c: AppContext) => {
+    const monitor = await new Store(c.env).monitor(param(c, "monitorId"), c.get("user")!.teamId);
+    if (!monitor) return fail(c, "Monitor not found", 404);
+    const store = new Store(c.env), nodeAvailable = await probeNodeAvailable(store, monitor.probeNodeId);
+    if (monitor.executionLocation === "worker") {
+      try {
+        const expiry = await lookupDomainExpiry(monitor.url);
+        if (expiry.expiryDate || !expiry.domain || !nodeAvailable) return ok(c, "RDAP lookup completed", expiry);
+      } catch (error) {
+        if (!(error instanceof RdapProviderError)) throw error;
+        if (!nodeAvailable) return fail(c, error.message, 502);
+        console.warn(JSON.stringify({ event: "rdap_unavailable_using_probe", monitorId: monitor.id }));
+      }
+    }
+    if (!nodeAvailable) return fail(c, "Domain inspection for a node-run monitor requires the private node", 503);
+    const data = await callProbe(await resolveProbeNode(store, monitor.probeNodeId), "domain", { monitor: { url: monitor.url } });
+    return ok(c, "Domain expiry lookup completed", { domain: data?.domain || null, expiryDate: data?.expiryDate ? new Date(data.expiryDate).toISOString() : null });
+  });
+  app.get("/api/v1/monitors/games", async (c: AppContext) => ok(c, "Supported games retrieved successfully", await gamesFromNode(new Store(c.env))));
   app.get("/api/v1/monitors/export/json", admin, async (c: AppContext) => { const store = new Store(c.env), monitors = (await store.monitors(c.get("user")!.teamId)).map(m => ({ ...store.publicMonitor(m), recentChecks: [] })); if (!monitors.length) return fail(c, "There are no monitors to export", 400); return ok(c, "Monitors exported successfully", monitors); });
   app.post("/api/v1/monitors/import/json", admin, async (c: AppContext) => { const actor = c.get("user")!, input = await body(c, 10_485_760); if (!Array.isArray(input.monitors) || !input.monitors.length || input.monitors.length > 1000) return fail(c, "Between 1 and 1000 monitors are required"); const store = new Store(c.env), created = []; for (const item of input.monitors) { const value = { ...item, id: undefined, secret: item.secret ? await encrypt(c.env.ENCRYPTION_KEY, item.secret) : undefined }; created.push(await store.createMonitor(value, actor.teamId, actor.id)); } return ok(c, `Successfully imported ${created.length} monitor(s)`, { imported: created.length, errors: [] }); });
   app.post("/api/v1/monitors/demo", admin, async (c: AppContext) => { const actor = c.get("user")!, store = new Store(c.env), created = []; for (const item of demoMonitors) created.push(await store.createMonitor({ name: item.name, description: item.name, type: "http", url: item.url, interval: 60_000 }, actor.teamId, actor.id)); return ok(c, "Demo monitors added successfully", created.length); });

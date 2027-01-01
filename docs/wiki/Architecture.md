@@ -22,7 +22,7 @@ The client and API are deployed together. A separate Pages project is not requir
 4. Once per minute, D1 selects a bounded set of active due monitors and atomically claims them.
 5. Compatible checks run directly from the Worker or through the configured private node.
 6. Both paths normalize results into the same check, incident, and uptime records.
-7. Notifications are delivered over HTTPS directly, or through the probe for SMTP.
+7. Notifications use HTTPS or direct TLS-protected SMTP. Private or legacy SMTP relays can still use the probe.
 8. Public status pages read stored D1/R2 data. They never invoke the target or private node.
 
 ## Why Cloudflare Tunnel instead of WireGuard
@@ -60,7 +60,7 @@ Existing MongoDB data is not migrated automatically. Use Checkmate's JSON monito
 
 ## Diagnostics differences
 
-Cloudflare diagnostics replace MongoDB and host-specific Node metrics with D1 counts and scheduler state. Host/V8 values unavailable in the Worker are reported as zero rather than fabricated. Queue views represent the Cloudflare scheduler model, not the upstream Redis queue.
+Cloudflare diagnostics replace MongoDB and host-specific Node metrics with D1 counts and scheduler state. Host/V8 values unavailable in the Worker are reported as zero rather than fabricated. Queue views represent the Cloudflare scheduler, not upstream's MongoDB-backed job queue.
 
 ## Failure behavior
 

@@ -64,7 +64,7 @@ PROBE_URL=http://127.0.0.1:8080
 PROBE_SECRET=an-independent-local-secret-at-least-32-characters
 ```
 
-Restart the Worker after changing secrets. Plain HTTP probe URLs are accepted only on loopback. Production requires HTTPS.
+Restart the Worker after changing secrets. Alternatively, leave these unset and add `http://127.0.0.1:8080` with the same secret in **Settings → Private nodes**. Plain HTTP probe URLs are accepted only on loopback, or through a Workers VPC binding. Production Tunnel hostnames require HTTPS.
 
 ## Verification
 

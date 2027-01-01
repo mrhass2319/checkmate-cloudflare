@@ -1,7 +1,22 @@
 export const MONITOR_TYPES = ["http", "ping", "pagespeed", "hardware", "docker", "port", "game", "grpc", "websocket", "dns", "heartbeat", "unknown"] as const;
 export const MONITOR_STATUSES = ["up", "down", "paused", "initializing", "maintenance", "breached"] as const;
 export const GEO_CONTINENTS = ["NA", "SA", "EU", "AF", "AS", "OC"] as const;
-export const NODE_MONITOR_TYPES: readonly string[] = ["ping", "port", "game", "grpc", "docker", "dns"];
+export const NODE_MONITOR_TYPES: readonly string[] = ["game"];
+
+function isHttpsCapture(url?: string) {
+  if (!url) return false;
+  try {
+    const endpoint = new URL(url);
+    return endpoint.protocol === "https:" && endpoint.pathname.replace(/\/+$/, "").endsWith("/metrics/docker");
+  } catch {
+    return false;
+  }
+}
+
+export function requiresProtocolProbe(type: string, url?: string, dnsServer?: string): boolean {
+  return NODE_MONITOR_TYPES.includes(type) || (type === "grpc" && !url?.startsWith("https://")) || (type === "docker" && !isHttpsCapture(url)) ||
+    (type === "dns" && Boolean(dnsServer && !dnsServer.startsWith("https://")));
+}
 export type MonitorType = typeof MONITOR_TYPES[number];
 export type MonitorStatus = typeof MONITOR_STATUSES[number];
 export type MonitorExecutionLocation = "worker" | "node";
@@ -19,6 +34,7 @@ export type Monitor = {
   statusWindowThreshold: number;
   type: MonitorType;
   executionLocation: MonitorExecutionLocation;
+  probeNodeId?: string | null;
   ignoreTlsErrors: boolean;
   proxyMode: "inherit" | "none" | "custom";
   proxyId?: string;

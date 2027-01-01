@@ -69,6 +69,20 @@ Create and edit tags under **Configuration → Tags**, then assign them in each 
 
 Grouping is computed during the existing status-page API request. It creates no extra scheduled invocation, monitored-target request, or private-node request.
 
+## Email subscriptions
+
+Enable **Email updates** in the status-page editor to show a sign-up card on the published page. It requires system email (SMTP, Resend or the private node) under **Settings → Email**; the card stays hidden until email works.
+
+- **Double opt-in.** Visitors receive a confirmation email. The link opens a page that requires an explicit click, so mail-scanner prefetches cannot confirm or unsubscribe. Unconfirmed sign-ups expire after 48 hours.
+- **Notifications.** Confirmed subscribers receive emails when a monitor on the page goes down or recovers, and when a maintenance window that covers one of its monitors is created or rescheduled. Subscriber emails do not include internal check messages, targets or error details.
+- **Branding.** Emails use the page's company name, accent colour and logo. The logo is served from `/api/v1/status-page/<slug>/logo` while the page is published.
+- **Unsubscribe.** Every email has an unsubscribe link and `List-Unsubscribe`/`List-Unsubscribe-Post` headers for one-click unsubscribe in supporting mail clients (private nodes built before this change ignore the headers and plain-text part).
+- **Abuse limits.** A hidden honeypot field, identical responses whether or not an address is already subscribed, no confirmation resend within 10 minutes, at most 30 confirmation emails per page per hour, and at most 5,000 subscribers per page.
+- **Wording and branding.** Subscriber emails use the status page's name, logo and accent colour. Their copy, and optionally a dedicated logo that replaces the status-page logo, can be edited under Settings → Email → Email templates. Unsubscribe links are always included.
+- **Administration.** Admins can see confirmed and pending counts and remove subscribers from the editor. Deleting a status page removes its subscribers.
+
+Delivery is queued and rate-limited for Workers Free; see [Running on Workers Free](Feature-Parity.md#running-on-workers-free). Database migration `0002_status_page_subscribers.sql` adds the tables and is applied by `npm run deploy:worker`.
+
 ## Privacy and content safety
 
 - Leave global `showURL` disabled for private infrastructure; otherwise monitor URLs/ports may appear publicly.

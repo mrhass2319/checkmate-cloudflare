@@ -60,6 +60,21 @@ if (probeUrl) {
   overrides.push("probe origin");
 }
 
+// Comma-separated BINDING=service-id pairs, e.g. PROBE_VPC_HOME=<uuid>,PROBE_VPC_LAB=<uuid>.
+const vpcServices = process.env.CHECKMATE_PROBE_VPC_SERVICES;
+if (vpcServices) {
+  const entries = vpcServices.split(",").map(entry => entry.trim()).filter(Boolean).map(entry => {
+    const [binding, serviceId, ...rest] = entry.split("=").map(part => part.trim());
+    if (rest.length || !/^PROBE_VPC_[A-Z0-9_]{1,40}$/.test(binding || "") || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(serviceId || "")) {
+      throw new Error("CHECKMATE_PROBE_VPC_SERVICES must contain PROBE_VPC_<NAME>=<VPC service UUID> pairs.");
+    }
+    return { binding, service_id: serviceId };
+  });
+  if (!entries.length || new Set(entries.map(entry => entry.binding)).size !== entries.length) throw new Error("CHECKMATE_PROBE_VPC_SERVICES must list each binding once.");
+  config.vpc_services = entries;
+  overrides.push("Workers VPC probe bindings");
+}
+
 const retention = process.env.CHECKMATE_RETENTION_DAYS;
 if (retention) {
   if (!/^\d+$/.test(retention) || Number(retention) < 1 || Number(retention) > 366) {
@@ -67,6 +82,11 @@ if (retention) {
   }
   config.vars.RETENTION_DAYS = retention;
   overrides.push("retention");
+}
+
+if (process.env.CHECKMATE_CERTIFICATE_BROWSER === "true") {
+  config.browser = { binding: "CERTIFICATE_BROWSER" };
+  overrides.push("optional Browser Run binding");
 }
 
 if (productionDeploy) validateOrigin(config.vars.CLIENT_HOST, "CLIENT_HOST", { production: true, required: true });

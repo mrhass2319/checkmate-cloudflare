@@ -73,7 +73,7 @@ export async function sendEmail(input: any) {
   try {
     await transporter.verify();
     const from = config.systemEmailDisplayName?.trim() ? { name: config.systemEmailDisplayName.trim(), address: config.systemEmailAddress } : config.systemEmailAddress;
-    const result = await transporter.sendMail({ to: input.to, from, subject: input.subject, html: input.html });
+    const result = await transporter.sendMail({ to: input.to, from, subject: input.subject, html: input.html, ...(input.text ? { text: input.text } : {}), ...(input.headers ? { headers: input.headers } : {}) });
     return { messageId: result.messageId };
   } finally { transporter.close(); }
 }

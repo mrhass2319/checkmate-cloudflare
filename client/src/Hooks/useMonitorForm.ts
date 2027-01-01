@@ -22,7 +22,8 @@ const getBaseDefaults = (data: Monitor | null | undefined, type: MonitorType) =>
 	tags: data?.tags || [],
 	statusWindowSize: data?.statusWindowSize || 5,
 	statusWindowThreshold: data?.statusWindowThreshold || 60,
-	executionLocation: data?.executionLocation ?? (requiresMonitoringNode(type) ? "node" : "worker"),
+	executionLocation: data?.executionLocation ?? (requiresMonitoringNode(type) || type === "ping" || type === "grpc" ? "node" : "worker"),
+	probeNodeId: data?.probeNodeId ?? "",
 });
 
 // Geo-check defaults — only http and ping support geo checks.

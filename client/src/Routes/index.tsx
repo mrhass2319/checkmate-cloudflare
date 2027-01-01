@@ -7,6 +7,7 @@ import AuthLogin from "@/Pages/Auth/Login";
 import AuthRegister from "@/Pages/Auth/Register";
 import AuthForgotPassword from "@/Pages/Auth/Recovery";
 import AuthSetNewPassword from "@/Pages/Auth/SetNewPassword";
+import StatusSubscription from "@/Pages/StatusPage/Subscription";
 
 // Dashboard
 import Dashboard from "@/Pages/Dashboard";
@@ -313,6 +314,10 @@ const Routes = () => {
 			<Route
 				path="/status/public/:url"
 				element={<Status />}
+			/>
+			<Route
+				path="/status-subscription/:action"
+				element={<StatusSubscription />}
 			/>
 
 			<Route

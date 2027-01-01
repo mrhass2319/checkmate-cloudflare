@@ -1,0 +1,14 @@
+**
+!LICENSE
+!NOTICE
+!probe/
+probe/*
+!probe/package.json
+!probe/package-lock.json
+!probe/tsconfig.json
+!probe/tsconfig.build.json
+!probe/src/
+!probe/src/**
+!probe/release/
+probe/release/*
+!probe/release/smoke.mjs

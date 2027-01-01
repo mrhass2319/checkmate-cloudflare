@@ -4,8 +4,10 @@ import { Store } from "./db";
 import type { Env, AppContext } from "./env";
 import type { Check, Document, Monitor } from "./types";
 import { decrypt, encrypt, randomToken } from "./crypto";
-import { callProbe } from "./check-engine";
-import { body, fail, HttpError, ok, param, redact } from "./utils";
+import { emailSettingsUpdates, sendSystemEmail } from "./email";
+import { templateOverrides } from "./email-customization";
+import { escapeHtml, monitorAlertEmail, passwordResetEmail, testEmail } from "./email-templates";
+import { body, fail, HttpError, ok, param, stripSecretFields } from "./utils";
 
 const channels = ["email", "slack", "discord", "webhook", "rocket_chat", "pager_duty", "matrix", "teams", "telegram", "pushover", "signalgrid", "twilio", "ntfy"] as const;
 const notificationSchema = z.object({
@@ -23,7 +25,6 @@ const notificationSchema = z.object({
   ntfyUsername: z.string().max(255).optional(),
 }).passthrough();
 const admin = roles("admin", "superadmin");
-const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 
 export type AlertMessage = {
   type: string;
@@ -34,23 +35,12 @@ export type AlertMessage = {
   metadata: { teamId: string };
 };
 
-async function transport(store: Store, overrides: Record<string, any> = {}) {
-  const settings = await store.settings(true), config = { ...settings, ...overrides };
-  if (config.systemEmailPassword?.startsWith("v1.")) config.systemEmailPassword = await decrypt(store.env.ENCRYPTION_KEY, config.systemEmailPassword);
-  for (const key of ["id", "checkTTL", "pagespeedApiKey", "jwtSecret", "telemetryInstanceId", "createdAt", "updatedAt"]) delete config[key];
-  return config;
-}
-
-export async function sendEmail(store: Store, to: string, subject: string, html: string, overrides: Record<string, any> = {}) {
-  const config = await transport(store, overrides);
-  if (!config.systemEmailHost || !config.systemEmailAddress) throw new Error("System email is not configured");
-  return callProbe(store.env, "email", { to, subject, html, config }, 30_000);
-}
+export const sendEmail = sendSystemEmail;
 
 export async function sendRecoveryEmail(env: Env["Bindings"], store: Store, user: Record<string, any>, token: string, origin: string) {
-  const base = env.CLIENT_HOST || origin, link = `${base.replace(/\/$/, "")}/set-new-password?recoveryToken=${encodeURIComponent(token)}`;
-  const html = `<!doctype html><html><body><h2>Reset your Checkmate password</h2><p>Hello ${escapeHtml(user.firstName)},</p><p>This link expires in 15 minutes. If you did not request it, ignore this email.</p><p><a href="${escapeHtml(link)}">Reset password</a></p></body></html>`;
-  await sendEmail(store, user.email, "Reset your Checkmate password", html);
+  const base = (env.CLIENT_HOST || origin).replace(/\/$/, ""), link = `${base}/set-new-password/${encodeURIComponent(token)}`;
+  const email = passwordResetEmail({ firstName: user.firstName, link, appUrl: base }, await templateOverrides(store, origin));
+  await sendEmail(store, user.email, email.subject, email.html, undefined, { text: email.text });
 }
 
 function text(message: AlertMessage) {
@@ -70,8 +60,8 @@ async function deliver(store: Store, source: Document, message: AlertMessage): P
   const content = text(message), title = message.content.title;
   switch (notification.type) {
     case "email": {
-      const html = `<!doctype html><html><body><h2>${escapeHtml(title)}</h2><p>${escapeHtml(message.content.summary)}</p><pre>${escapeHtml(content)}</pre></body></html>`;
-      return Boolean(await sendEmail(store, notification.address, `[Checkmate] ${title}`, html));
+      const email = monitorAlertEmail(message, await templateOverrides(store));
+      return Boolean(await sendEmail(store, notification.address, email.subject, email.html, undefined, { text: email.text }));
     }
     case "slack": return request(notification.address, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: content }) });
     case "discord": return request(notification.address, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: content.slice(0, 2000), embeds: [{ title, description: message.content.summary, color: message.severity === "critical" ? 0xef4444 : message.severity === "success" ? 0x22c55e : 0x3b82f6, timestamp: message.content.timestamp.toISOString() }] }) });
@@ -153,7 +143,7 @@ export function registerNotificationRoutes(app: any) {
   app.post("/api/v1/notifications/test", admin, async (c: AppContext) => { const actor = c.get("user")!, store = new Store(c.env), value = await parseNotification(c), notification = { ...value, id: "test", teamId: actor.teamId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } as Document; const monitor: Monitor = { id: "test", name: "Test monitor", url: "https://example.com", type: "http", status: "up", teamId: actor.teamId } as Monitor; const check: Check = { id: "test", metadata: { monitorId: "test", teamId: actor.teamId, type: "http" }, status: true, responseTime: 0, statusCode: 200, message: "This is a test notification from Checkmate", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; try { await sendMonitorNotification(store, { ...monitor, notifications: [] }, check, "up"); const sent = await deliver(store, notification, { type: "test", severity: "info", monitor: { id: "test", name: "Monitoring System", url: "https://example.com", type: "http", status: "up" }, content: { title: "Checkmate test notification", summary: check.message, details: [], timestamp: new Date() }, clientHost: c.env.CLIENT_HOST, metadata: { teamId: actor.teamId } }); return c.json({ success: sent, msg: sent ? "Notification sent successfully" : "Notification could not be sent — check the destination details." }); } catch (error) { return c.json({ success: false, msg: error instanceof Error ? error.message : String(error) }); } });
   app.post("/api/v1/notifications/test/all", admin, async (c: AppContext) => { const actor = c.get("user")!, input = await body(c), store = new Store(c.env), monitor = await store.monitor(input.monitorId, actor.teamId, true); if (!monitor) return fail(c, "Monitor not found", 404); if (!monitor.notifications.length) return fail(c, "No notifications configured", 400); const check: Check = { id: "test", metadata: { monitorId: monitor.id, teamId: actor.teamId, type: monitor.type }, status: true, responseTime: 0, statusCode: 200, message: "This is a test notification from Checkmate", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; await sendMonitorNotification(store, monitor, check, "up"); return ok(c, "All notifications sent successfully"); });
 
-  app.get("/api/v1/settings", async (c: AppContext) => { const store = new Store(c.env), settings = await store.settings(true), globalProxy = settings.globalProxyEnabled && settings.globalProxyId ? await store.getDoc("proxies", settings.globalProxyId, c.get("user")!.teamId) : null; const sanitized = { ...settings }; delete sanitized.pagespeedApiKey; delete sanitized.systemEmailPassword; delete sanitized.jwtSecret; delete sanitized.telemetryInstanceId; return ok(c, "App settings fetched successfully", { pagespeedKeySet: Boolean(settings.pagespeedApiKey || c.env.PAGESPEED_API_KEY), emailPasswordSet: Boolean(settings.systemEmailPassword), globalProxy: globalProxy ? { id: globalProxy.id, name: globalProxy.name, host: globalProxy.host, port: globalProxy.port } : null, settings: sanitized }); });
-  app.patch("/api/v1/settings", admin, async (c: AppContext) => { const store = new Store(c.env), input = await body(c), current = await store.settings(true), allowed = ["checkTTL", "language", "systemEmailHost", "systemEmailPort", "systemEmailAddress", "systemEmailDisplayName", "systemEmailUser", "systemEmailConnectionHost", "systemEmailTLSServername", "systemEmailSecure", "systemEmailPool", "systemEmailIgnoreTLS", "systemEmailRequireTLS", "systemEmailRejectUnauthorized", "showURL", "globalThresholds", "globalProxyEnabled", "globalProxyId", "egressCheckEnabled", "egressCheckTargets"]; const updates: Record<string, any> = {}; for (const key of allowed) if (input[key] !== undefined) updates[key] = input[key]; if (input.pagespeedApiKey) updates.pagespeedApiKey = await encrypt(c.env.ENCRYPTION_KEY, input.pagespeedApiKey); if (input.systemEmailPassword) updates.systemEmailPassword = await encrypt(c.env.ENCRYPTION_KEY, input.systemEmailPassword); if (updates.checkTTL !== undefined && (!Number.isInteger(updates.checkTTL) || updates.checkTTL < 1 || updates.checkTTL > 366)) return fail(c, "Check retention must be between 1 and 366 days"); if (updates.egressCheckTargets) updates.egressCheckTargets = updates.egressCheckTargets.slice(0, 10).map((value: string) => new URL(value).toString()); const settings = await store.putDoc("settings", { ...current, ...updates }); const sanitized = { ...settings }; delete sanitized.pagespeedApiKey; delete sanitized.systemEmailPassword; return ok(c, "App settings updated successfully", { pagespeedKeySet: Boolean(settings.pagespeedApiKey), emailPasswordSet: Boolean(settings.systemEmailPassword), globalProxy: null, settings: sanitized }); });
-  app.post("/api/v1/settings/test-email", admin, async (c: AppContext) => { const store = new Store(c.env), input = await body(c); if (!input.to) return fail(c, "Recipient is required"); const result = await sendEmail(store, input.to, "This is a test email from Checkmate", "<h2>Checkmate test email</h2><p>Your Monitoring System email configuration works.</p>", input); return ok(c, "Test email sent successfully", { messageId: result.messageId || randomToken(8) }); });
+  app.get("/api/v1/settings", async (c: AppContext) => { const store = new Store(c.env), settings = await store.settings(true), globalProxy = settings.globalProxyEnabled && settings.globalProxyId ? await store.getDoc("proxies", settings.globalProxyId, c.get("user")!.teamId) : null; return ok(c, "App settings fetched successfully", { pagespeedKeySet: Boolean(settings.pagespeedApiKey || c.env.PAGESPEED_API_KEY), emailPasswordSet: Boolean(settings.systemEmailPassword), globalProxy: globalProxy ? { id: globalProxy.id, name: globalProxy.name, host: globalProxy.host, port: globalProxy.port } : null, settings: stripSecretFields(settings) }); });
+  app.patch("/api/v1/settings", admin, async (c: AppContext) => { const store = new Store(c.env), input = await body(c), current = await store.settings(true), allowed = ["checkTTL", "language", "showURL", "globalThresholds", "globalProxyEnabled", "globalProxyId", "egressCheckEnabled", "egressCheckTargets"]; const updates: Record<string, any> = await emailSettingsUpdates(current, input, c.env.ENCRYPTION_KEY); for (const key of allowed) if (input[key] !== undefined) updates[key] = input[key]; if (input.pagespeedApiKey) updates.pagespeedApiKey = await encrypt(c.env.ENCRYPTION_KEY, input.pagespeedApiKey); if (updates.checkTTL !== undefined && (!Number.isInteger(updates.checkTTL) || updates.checkTTL < 1 || updates.checkTTL > 366)) return fail(c, "Check retention must be between 1 and 366 days"); if (updates.egressCheckTargets) updates.egressCheckTargets = updates.egressCheckTargets.slice(0, 10).map((value: string) => new URL(value).toString()); const settings = await store.putDoc("settings", { ...current, ...updates }); return ok(c, "App settings updated successfully", { pagespeedKeySet: Boolean(settings.pagespeedApiKey || c.env.PAGESPEED_API_KEY), emailPasswordSet: Boolean(settings.systemEmailPassword), globalProxy: null, settings: stripSecretFields(settings) }); });
+  app.post("/api/v1/settings/test-email", admin, async (c: AppContext) => { const store = new Store(c.env), input = await body(c); if (!input.to) return fail(c, "Recipient is required"); const email = testEmail({ appUrl: c.env.CLIENT_HOST }, await templateOverrides(store, new URL(c.req.url).origin)), result = await sendEmail(store, input.to, email.subject, email.html, input, { text: email.text }); return ok(c, "Test email sent successfully", { messageId: result.messageId || randomToken(8) }); });
 }

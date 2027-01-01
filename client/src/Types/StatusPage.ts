@@ -71,6 +71,8 @@ export interface StatusPage {
 	showUptimePercentage: boolean;
 	showAdminLoginLink: boolean;
 	showInfrastructure: boolean;
+	subscriptionsEnabled?: boolean;
+	subscriptionsAvailable?: boolean;
 	groupMonitorsByTag?: boolean;
 	tagGroupOrder?: string[];
 	hiddenTagIds?: string[];

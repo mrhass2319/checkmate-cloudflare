@@ -2,6 +2,13 @@
 JWT_SECRET=
 ENCRYPTION_KEY=
 # Optional: enables ping, TCP, UDP, gRPC, custom DNS, Docker, proxies, RE2, SMTP, WHOIS and certificates.
+# Legacy single-node settings; prefer Settings > Private nodes.
 # PROBE_URL=https://probe.example.com
 # PROBE_SECRET=replace-with-an-independent-32-byte-random-secret
+# PROBE_ACCESS_CLIENT_ID=optional-cloudflare-access-service-token-id
+# PROBE_ACCESS_CLIENT_SECRET=optional-cloudflare-access-service-token-secret
+# GLOBALPING_TOKEN=optional-globalping-api-key-for-public-ping
+# MICROSOFT_SMTP_CLIENT_ID=optional-microsoft-oauth-application-id
+# MICROSOFT_SMTP_CLIENT_SECRET=optional-confidential-client-secret
+# MICROSOFT_SMTP_REFRESH_TOKEN=optional-delegated-smtp-refresh-token
 # PAGESPEED_API_KEY=optional-google-pagespeed-key

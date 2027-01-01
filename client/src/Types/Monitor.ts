@@ -70,11 +70,9 @@ export const getMonitorTypeLabel = (
 	const monitorLabel = monitorTypeLabelKey[type];
 	return monitorLabel ? t(`pages.common.monitors.monitorTypes.${monitorLabel}`) : type;
 };
-export const MIN_MONITOR_INTERVAL_MS = 10000;
+export const MIN_MONITOR_INTERVAL_MS = 60000;
 
 export const MonitorIntervalOptions = [
-	{ value: 15000, labelKey: "fifteenSeconds" },
-	{ value: 30000, labelKey: "thirtySeconds" },
 	{ value: 60000, labelKey: "oneMinute" },
 	{ value: 120000, labelKey: "twoMinutes" },
 	{ value: 180000, labelKey: "threeMinutes" },
@@ -146,7 +144,7 @@ export const DefaultProxyMode: ProxyMode = "inherit";
 
 export const MonitorExecutionLocations = ["worker", "node"] as const;
 export type MonitorExecutionLocation = (typeof MonitorExecutionLocations)[number];
-export const NodeOnlyMonitorTypes: readonly MonitorType[] = ["ping", "port", "game", "grpc", "docker", "dns"];
+export const NodeOnlyMonitorTypes: readonly MonitorType[] = ["game", "docker"];
 export const requiresMonitoringNode = (type: MonitorType | undefined): boolean =>
 	Boolean(type && NodeOnlyMonitorTypes.includes(type));
 
@@ -162,6 +160,8 @@ export interface Monitor {
 	statusWindowThreshold: number;
 	type: MonitorType;
 	executionLocation: MonitorExecutionLocation;
+	// null = the default private node
+	probeNodeId?: string | null;
 	ignoreTlsErrors: boolean;
 	proxyMode: ProxyMode;
 	proxyId?: string;

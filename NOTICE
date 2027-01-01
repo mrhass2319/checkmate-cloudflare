@@ -25,6 +25,7 @@ The Checkmate logo incorporates an adapted chess-piece silhouette by Cburnett,
 licensed under CC BY-SA 3.0. The original attribution and modification notice
 are preserved in client/NOTICE. Dependencies and other bundled assets retain
 their respective licenses and notices.
+Worker response matching uses the MIT-licensed RE2JS port of RE2.
 
 This is an independent adaptation and is not endorsed by Cloudflare, Inc. or
 BlueWave Labs. Cloudflare and Checkmate names and marks belong to their

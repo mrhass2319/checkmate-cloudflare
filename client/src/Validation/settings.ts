@@ -19,6 +19,8 @@ const splitEgressTargets = (raw: string): string[] =>
 
 export const settingsSchema = z
 	.object({
+		systemEmailTransport: z.enum(["smtp", "resend", "probe"]),
+		systemEmailAuth: z.enum(["password", "xoauth2", "microsoft-oauth2"]),
 		systemEmailIgnoreTLS: z.boolean(),
 		systemEmailRequireTLS: z.boolean(),
 		systemEmailRejectUnauthorized: z.boolean(),
@@ -43,7 +45,7 @@ export const settingsSchema = z
 			.regex(/^[a-zA-Z0-9.-]*$/, "Invalid hostname or IP address")
 			.transform((val) => (val.trim() === "" ? null : val.trim()))
 			.optional(),
-		systemEmailPort: z.number().int().min(1).max(65535).optional(),
+		systemEmailPort: z.number().int().min(0).max(65535).transform((port) => port || null).optional(),
 		systemEmailAddress: z
 			.email("Please enter a valid email address")
 			.or(z.literal(""))
@@ -112,6 +114,13 @@ export const settingsSchema = z
 			}),
 	})
 	.superRefine((body, ctx) => {
+		if (body.systemEmailTransport === "smtp" && body.systemEmailPort === 25) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["systemEmailPort"],
+				message: i18n.t("pages.settings.form.email.port25"),
+			});
+		}
 		if (body.globalProxyEnabled === true && !body.globalProxyId) {
 			ctx.addIssue({
 				code: "custom",

@@ -692,9 +692,15 @@
 								"node": "Private monitoring node"
 							},
 							"description": {
-								"worker": "Run supported public checks directly from Cloudflare. Proxy, regex, and TLS-ignore features use the node automatically.",
+								"worker": "Run supported public checks from Cloudflare. Ping requires Globalping. Proxy and TLS-ignore features use the private node.",
 								"node": "Run checks from your infrastructure through the authenticated Cloudflare Tunnel-connected node."
 							}
+						},
+						"probeNode": {
+							"label": "Private node",
+							"description": "Node that runs this monitor's checks.",
+							"default": "Default node ({{name}})",
+							"defaultUnnamed": "Default node"
 						},
 						"proxyMode": {
 							"label": "Proxy",
@@ -740,8 +746,8 @@
 							"placeholder": "http://192.168.1.10:5001/api/v1/metrics"
 						},
 						"dnsServer": {
-							"label": "DNS server",
-							"placeholder": "8.8.8.8"
+							"label": "DNS resolver (IP uses the private node)",
+							"placeholder": "Cloudflare default, or https://example.com/dns-query"
 						},
 						"dnsRecordType": {
 							"label": "DNS record type",
@@ -763,7 +769,7 @@
 						"docker": "Enter a Docker socket such as unix:///var/run/docker.sock, a remote daemon such as tcp://host:2376 with TLS client certificates, or a Capture Docker endpoint such as http://<capture-host>:59232/api/v1/metrics/docker. This is different from the hardware endpoint /api/v1/metric. Enter the Capture authorization secret as well (paste only the token, not 'Bearer'). Every container on the host is monitored.",
 						"game": "Enter the IP address or hostname and the port number to ping (e.g., 192.168.1.100 or example.com) and choose game type. Some games require enabling server queries in their config file — check your game server's documentation. See the <gamedigLink>supported games list</gamedigLink> for protocol details.",
 						"pagespeed": "Track page load performance, Core Web Vitals, and optimization scores for your website.",
-						"grpc": "Enter the hostname and port of the gRPC server, optionally specify a service name for the health check, and add a display name.",
+						"grpc": "Use a public HTTPS gRPC-Web base URL for Worker checks, or a hostname and port for native gRPC through the private node.",
 						"websocket": "Enter the WebSocket URL to monitor (e.g., wss://example.com/socket) and add a display name.",
 						"hardware": "Monitor CPU, memory, disk usage, and temperature for your infrastructure. The Capture endpoint URL must include the full path /api/v1/metrics (e.g. http://192.168.1.10:5001/api/v1/metrics). For the authorization secret, paste only the token string — don't include 'Bearer'.",
 						"dns": "Monitor if a specific DNS server is responding.",
@@ -1525,7 +1531,8 @@
 				"monitoring": "Monitoring",
 				"email": "Email",
 				"integrations": "Integrations",
-				"data": "Data"
+				"data": "Data",
+				"nodes": "Private nodes"
 			},
 			"form": {
 				"timezone": {
@@ -1645,7 +1652,44 @@
 				},
 				"email": {
 					"title": "Email settings",
-					"description": "Configure the email settings for your system. This is used to send notifications and alerts.",
+					"description": "Configure delivery for alerts, invitations, and password recovery.",
+					"transport": {
+						"label": "Delivery method",
+						"smtp": {
+							"label": "Direct SMTP (Cloudflare Worker)",
+							"description": "Use a public SMTP server without a private node. TLS certificates are always verified. Port 25 is unsupported."
+						},
+						"resend": {
+							"label": "Resend (HTTPS API)",
+							"description": "Use a Resend sending API key and an address on your verified sending domain. No private node is needed."
+						},
+						"probe": {
+							"label": "SMTP via private monitoring node (legacy)",
+							"description": "Send from your existing private monitoring node. Use this for mail relays the Worker cannot reach."
+						}
+					},
+					"preset": {
+						"label": "SMTP provider preset",
+						"custom": "Custom SMTP server"
+					},
+					"smtpHost": "SMTP hostname",
+					"senderAddress": "Sender email address",
+					"implicitTls": "Use implicit TLS (off requires STARTTLS)",
+					"port25": "SMTP port 25 is not supported on Cloudflare Workers.",
+					"authentication": {
+						"label": "SMTP authentication",
+						"password": "Password or app password",
+						"xoauth2": "Manual OAuth2 access token (XOAUTH2)",
+						"microsoft-oauth2": "Microsoft OAuth2 with Worker bindings"
+					},
+					"credential": {
+						"password": "SMTP password or app password",
+						"accessToken": "SMTP OAuth2 access token",
+						"apiKey": "Resend sending API key"
+					},
+					"credentialStored": "Credential is stored. Click Reset to replace it.",
+					"oauthHelp": "Use a provider-issued SMTP OAuth2 access token, not a password. A manually entered token must be replaced when it expires.",
+					"microsoftRefreshHelp": "The Worker uses your Microsoft SMTP client ID and refresh token bindings to obtain access tokens. Configure the bindings in Cloudflare, not here.",
 					"descriptionTransport": "This builds an SMTP transport for NodeMailer",
 					"descriptionTransportLink": "See specifications here",
 					"option": {
@@ -1756,11 +1800,125 @@
 					"rotateConfirmBody": "The current key stops working immediately. Every job that pings a heartbeat monitor in this team must be updated.",
 					"keyLabel": "Ping key",
 					"copyNow": "Copy this key now. It won't be shown again."
+				},
+				"probeNodes": {
+					"heading": "Private monitoring nodes",
+					"title": "Nodes",
+					"description": "Private nodes run the checks that need access to your private network or raw sockets (ping, ports, Docker, hardware and similar). Each monitor uses the default node unless you pick another one.",
+					"secretsNote": "Node secrets and Cloudflare Access credentials are encrypted with ENCRYPTION_KEY and are never shown again after saving.",
+					"vpcNote": "Workers VPC connects to a node through a Cloudflare Tunnel without a public hostname.",
+					"add": "Add node",
+					"empty": "No private nodes are configured yet.",
+					"legacyNote": "The legacy node is configured through the Worker variables PROBE_URL and PROBE_SECRET. Migrate it by adding it as a node here, then removing those variables.",
+					"defaultChip": "Default",
+					"legacyChip": "Legacy (Worker variables)",
+					"monitorCount_one": "{{count}} monitor",
+					"monitorCount_other": "{{count}} monitors",
+					"transport": {
+						"https": "Tunnel HTTPS",
+						"vpc": "Workers VPC (binding)"
+					},
+					"test": "Test connection",
+					"testOk": "Connected in {{latency}} ms",
+					"setDefault": "Set as default",
+					"edit": "Edit",
+					"delete": "Delete",
+					"errors": {
+						"name": "Name must be between 1 and {{max}} characters",
+						"httpsUrl": "Enter an https origin without a path, e.g. https://probe.example.com",
+						"vpcUrl": "Enter an http or https origin without a path, e.g. http://localhost:8080",
+						"vpcBinding": "Choose a VPC binding",
+						"secret": "Secret must be at least {{min}} characters",
+						"access": "Enter both the Access client ID and client secret, or neither"
+					},
+					"form": {
+						"addTitle": "Add private node",
+						"editTitle": "Edit private node",
+						"save": "Save node",
+						"name": "Name",
+						"transport": "Connection",
+						"noVpcBindings": "No Workers VPC bindings are available. Declare them in the Worker config through the private build variable CHECKMATE_PROBE_VPC_SERVICES, then redeploy.",
+						"vpcBinding": "VPC binding",
+						"vpcBindingPlaceholder": "Select a binding",
+						"url": "Node URL",
+						"urlHelp": "Public https origin of the tunnel, without a path.",
+						"vpcUrl": "Private origin",
+						"vpcUrlHelp": "Address of the node as reached through the tunnel, e.g. http://localhost:8080.",
+						"secret": "Node secret",
+						"secretHelp": "Shared secret configured on the node, at least {{min}} characters.",
+						"secretStored": "Stored — leave blank to keep",
+						"accessClientId": "Cloudflare Access client ID (optional)",
+						"accessClientSecret": "Cloudflare Access client secret (optional)",
+						"accessHelp": "Service token for a tunnel protected by Cloudflare Access. Provide both or neither.",
+						"accessStored": "Stored — leave blank to keep",
+						"clearAccess": "Remove stored Access credentials",
+						"isDefault": "Use as the default node"
+					},
+					"deleteDialog": {
+						"title": "Delete {{name}}?",
+						"description": "This node will be removed. This cannot be undone.",
+						"inUse_one": "{{count}} monitor is assigned to this node. Reassign it before deleting the node.",
+						"inUse_other": "{{count}} monitors are assigned to this node. Reassign them before deleting the node."
+					}
+				},
+				"emailTemplates": {
+					"heading": "Email templates",
+					"title": "Template content",
+					"description": "Customise the logo, subject, heading, text and footer of each email. The layout stays email-safe and works in light and dark mode.",
+					"template": "Template",
+					"templates": {
+						"passwordReset": "Password reset",
+						"invitation": "Team invitation",
+						"monitorDown": "Monitor alert: problem",
+						"monitorUp": "Monitor alert: recovered",
+						"subscriptionConfirm": "Subscriber: confirm subscription",
+						"subscriberDown": "Subscriber: outage",
+						"subscriberUp": "Subscriber: recovery",
+						"subscriberMaintenance": "Subscriber: scheduled maintenance",
+						"test": "Email settings test"
+					},
+					"help": {
+						"system": "Sent to your team. Uses the Checkmate brand unless you upload a logo.",
+						"subscriber": "Sent to status-page subscribers. Uses the status page's name and accent colour; a logo uploaded here replaces the status page logo. Unsubscribe links are always included."
+					},
+					"placeholders": "Placeholders: {{list}}",
+					"logo": {
+						"label": "Logo",
+						"alt": "Current template logo",
+						"help": "PNG, JPEG or GIF up to 1 MiB, shown 32 px high. Leave empty to use the default.",
+						"upload": "Upload logo",
+						"replace": "Replace logo",
+						"remove": "Remove logo"
+					},
+					"fields": {
+						"subject": "Subject",
+						"heading": "Heading",
+						"text": "Text",
+						"footer": "Footer"
+					},
+					"blankHelp": "Leave a field blank to use the default shown in grey.",
+					"textHelp": "Separate paragraphs with a blank line. Use **text** for bold.",
+					"save": "Save template",
+					"reset": "Reset to default",
+					"preview": {
+						"title": "Preview",
+						"description": "Rendered with sample data as you type. Unsaved changes are included.",
+						"mode": "Preview mode",
+						"light": "Light",
+						"dark": "Dark",
+						"text": "Plain text",
+						"frameTitle": "{{name}} email preview"
+					},
+					"test": {
+						"recipient": "Send test to",
+						"send": "Send test of this template",
+						"help": "Sends this template with sample data and your unsaved changes, using the email settings above."
+					}
 				}
 			},
 			"header": {
 				"title": "Settings",
-				"description": "Configure SMTP, integrations, retention, and global app behavior."
+				"description": "Configure email, integrations, retention, and global app behavior."
 			}
 		},
 		"statusPages": {
@@ -2014,6 +2172,21 @@
 							"label": "Show infrastructure metrics"
 						}
 					}
+				},
+				"subscriptions": {
+					"title": "Email updates",
+					"description": "Let visitors subscribe by email to outage, recovery and scheduled maintenance notices. Subscribers confirm their address before receiving updates and can unsubscribe from any email.",
+					"option": {
+						"enabled": {
+							"label": "Allow visitors to subscribe"
+						}
+					},
+					"emailNotConfigured": "Configure email in Settings before visitors can subscribe. The sign-up form stays hidden until email delivery is configured.",
+					"summary": "{{confirmed}} confirmed · {{pending}} awaiting confirmation",
+					"empty": "No subscribers yet.",
+					"pending": "Pending",
+					"remove": "Remove {{email}}",
+					"saveFirst": "Save this status page to manage its subscribers."
 				}
 			},
 			"header": {
@@ -2022,6 +2195,30 @@
 			},
 			"preview": {
 				"title": "Status page preview"
+			},
+			"subscribe": {
+				"title": "Get status updates",
+				"description": "Receive an email when a service goes down, recovers or has maintenance scheduled.",
+				"emailLabel": "Email address",
+				"placeholder": "you@example.com",
+				"button": "Subscribe",
+				"sending": "Subscribing…",
+				"success": "Almost done — check your inbox and click the confirmation link.",
+				"error": "Something went wrong. Please try again.",
+				"privacy": "We only email you about this status page. Unsubscribe at any time."
+			},
+			"subscription": {
+				"confirmTitle": "Confirm your subscription",
+				"confirmDescription": "Click the button below to start receiving status updates by email.",
+				"confirmButton": "Confirm subscription",
+				"confirmed": "You're subscribed. We'll email you about outages, recoveries and scheduled maintenance.",
+				"unsubscribeTitle": "Unsubscribe from status updates",
+				"unsubscribeDescription": "You will no longer receive status update emails for this page.",
+				"unsubscribeButton": "Unsubscribe",
+				"unsubscribed": "You have been unsubscribed. You will not receive further status emails.",
+				"invalid": "This link is invalid or has expired.",
+				"viewStatusPage": "View status page",
+				"working": "Please wait…"
 			}
 		},
 		"uptime": {

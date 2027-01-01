@@ -59,7 +59,9 @@ The once-per-minute cron processes active due monitors. A new monitor may not pr
 
 Single-use invitations can be created by authorized administrators. Copy the invitation link through a secure channel or use email delivery.
 
-**Email invitations and password-recovery email require configured SMTP and the private probe.** Workers cannot open arbitrary SMTP TCP connections. Other supported HTTPS notification providers do not require SMTP. Verify recovery and invitation delivery before depending on them.
+**Email invitations and password-recovery email require configured SMTP** in **Settings → Email**. The Worker connects directly to public SMTP servers over implicit TLS (465) or STARTTLS (587); use the private probe only for internal relays or port 25. Other supported HTTPS notification providers do not require SMTP. Verify recovery and invitation delivery before depending on them.
+
+Admins can customise each email under **Settings → Email → Email templates**: the logo, subject, heading, body text and footer per template, with a live light, dark and plain-text preview and a test send. Blank fields use the built-in copy; `{{placeholders}}` and `**bold**` are supported. Customisations are stored in D1 and logos in R2. No migration is needed.
 
 Assign the least-privileged role required. Treat monitoring administrators as trusted infrastructure operators: they can intentionally configure requests to destinations reachable by the Worker or probe.
 

@@ -15,6 +15,7 @@ import type { StatusPageThemeTokens } from "@/Pages/StatusPage/Status/themes/tok
 import { ThemedHeatmap } from "@/Pages/StatusPage/Status/themes/shared/ThemedHeatmap";
 import { ThemedHistogram } from "@/Pages/StatusPage/Status/themes/shared/ThemedHistogram";
 import { IncidentModal } from "@/Pages/StatusPage/Status/themes/shared/IncidentModal";
+import { SubscribeCard } from "@/Pages/StatusPage/Status/themes/shared/SubscribeCard";
 import {
 	ThemedInfrastructure,
 	type GaugeFillLevel,
@@ -378,6 +379,8 @@ export const BaseStatusPage = ({
 					})}
 				</Box>
 			)}
+
+			{statusPage.subscriptionsAvailable && <SubscribeCard url={statusPage.url} />}
 
 			<Box
 				component="footer"

@@ -1,10 +1,10 @@
 import type { Env } from "./env";
-import { DEFAULT_SETTINGS, NODE_MONITOR_TYPES, type Check, type Document, type Monitor, type Row } from "./types";
+import { DEFAULT_SETTINGS, requiresProtocolProbe, type Check, type Document, type Monitor, type Row } from "./types";
 import { id, nowIso, parseJson, stripSecretFields } from "./utils";
 
 const monitorFromRow = (row: Row): Monitor => {
   const parsed = parseJson<Monitor>(row.data, {} as Monitor);
-  return { ...parsed, executionLocation: parsed.executionLocation || (NODE_MONITOR_TYPES.includes(row.type) ? "node" : "worker"), id: row.id, teamId: row.team_id, userId: row.user_id, type: row.type, status: row.status, isActive: Boolean(row.is_active), nextCheckAt: row.next_check_at, lastEvaluatedAt: row.last_evaluated_at, createdAt: row.created_at, updatedAt: row.updated_at };
+  return { ...parsed, executionLocation: parsed.executionLocation || (requiresProtocolProbe(row.type, parsed.url, parsed.dnsServer) || row.type === "ping" ? "node" : "worker"), id: row.id, teamId: row.team_id, userId: row.user_id, type: row.type, status: row.status, isActive: Boolean(row.is_active), nextCheckAt: row.next_check_at, lastEvaluatedAt: row.last_evaluated_at, createdAt: row.created_at, updatedAt: row.updated_at };
 };
 const checkFromRow = (row: Row): Check => parseJson<Check>(row.data, {} as Check);
 const docFromRow = (row: Row): Document => ({ ...parseJson<Document>(row.data, {} as Document), id: row.id, ...(row.team_id ? { teamId: row.team_id } : {}), createdAt: row.created_at, updatedAt: row.updated_at });
@@ -94,7 +94,7 @@ export class Store {
       ...input, id: monitorId, teamId, userId, url: input.url || "", name: input.name || "Monitor", type: input.type || "http",
       createdAt: timestamp, updatedAt: timestamp,
     };
-    monitor.executionLocation = NODE_MONITOR_TYPES.includes(monitor.type) ? "node" : monitor.executionLocation || "worker";
+    monitor.executionLocation = requiresProtocolProbe(monitor.type, monitor.url, monitor.dnsServer) ? "node" : input.executionLocation || (monitor.type === "ping" ? "node" : "worker");
     if (monitor.type === "heartbeat") { monitor.url = ""; monitor.geoCheckEnabled = false; monitor.proxyMode = "none"; monitor.executionLocation = "worker"; }
     if (monitor.proxyMode !== "custom") delete monitor.proxyId;
     monitor.interval = Math.max(60_000, Number(monitor.interval) || 60_000);

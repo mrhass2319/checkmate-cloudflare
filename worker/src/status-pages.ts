@@ -4,6 +4,7 @@ import { b64, sha256, verifyJwt } from "./crypto";
 import { Store } from "./db";
 import type { AppContext } from "./env";
 import { groupStatusPageMonitors } from "./status-page-groups";
+import { subscriptionsAvailable } from "./subscribers";
 import type { Document, Monitor } from "./types";
 import { asArray, body, fail, HttpError, id, nowIso, ok, param, parseJson } from "./utils";
 
@@ -59,6 +60,7 @@ async function parsePage(c: AppContext, existing?: Document) {
     showUptimePercentage: bool(raw.showUptimePercentage ?? existing?.showUptimePercentage),
     showAdminLoginLink: bool(raw.showAdminLoginLink ?? existing?.showAdminLoginLink),
     showInfrastructure: bool(raw.showInfrastructure ?? existing?.showInfrastructure),
+    subscriptionsEnabled: bool(raw.subscriptionsEnabled ?? existing?.subscriptionsEnabled),
     groupMonitorsByTag: bool(raw.groupMonitorsByTag ?? existing?.groupMonitorsByTag),
     tagGroupOrder: tagIds(raw.tagGroupOrder ?? existing?.tagGroupOrder ?? []),
     hiddenTagIds: tagIds(raw.hiddenTagIds ?? existing?.hiddenTagIds ?? []),
@@ -73,7 +75,7 @@ async function parsePage(c: AppContext, existing?: Document) {
     customDomain: z.string().nullable(), timezone: z.string().max(100), color: z.string().max(32),
     monitors: z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)).min(1).max(500),
     type: z.array(z.enum(TYPES)).min(1).max(2), isPublished: z.boolean(), showCharts: z.boolean(),
-    showUptimePercentage: z.boolean(), showAdminLoginLink: z.boolean(), showInfrastructure: z.boolean(),
+    showUptimePercentage: z.boolean(), showAdminLoginLink: z.boolean(), showInfrastructure: z.boolean(), subscriptionsEnabled: z.boolean(),
     groupMonitorsByTag: z.boolean(), showMonitorsInAllTagGroups: z.boolean(),
     tagGroupOrder: z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)).max(1000),
     hiddenTagIds: z.array(z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)).max(1000),
@@ -135,15 +137,16 @@ async function updatePage(c: AppContext, page: Document) {
     .bind(page.url, page.customDomain, JSON.stringify(page), page.updatedAt, page.id, page.teamId).run();
 }
 
+// Public pages only use the requester to let owners preview unpublished pages, so an absent,
+// empty ("Bearer" from logged-out clients) or stale token is treated as an anonymous visitor.
 async function requesterTeam(c: AppContext): Promise<string | undefined> {
-  const header = c.req.header("Authorization");
-  if (!header) return undefined;
-  if (!header.startsWith("Bearer ")) throw new HttpError(401, "Invalid authentication token");
-  const payload = await verifyJwt(header.slice(7), c.env.JWT_SECRET);
-  if (!payload?.sub || payload.iss !== "checkmate-cloudflare") throw new HttpError(401, "Invalid authentication token");
+  const token = /^Bearer\s+(\S+)$/.exec(c.req.header("Authorization") ?? "")?.[1];
+  if (!token) return undefined;
+  const payload = await verifyJwt(token, c.env.JWT_SECRET);
+  if (!payload?.sub || payload.iss !== "checkmate-cloudflare") return undefined;
   const row = await c.env.DB.prepare("SELECT s.revoked_at,s.expires_at,u.team_id,u.token_version FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.user_id=?")
-    .bind(await sha256(header.slice(7)), payload.sub).first<Record<string, any>>();
-  if (!row || row.revoked_at || Number(row.expires_at) <= Date.now() || Number(row.token_version) !== Number(payload.tv)) throw new HttpError(401, "Session is no longer valid");
+    .bind(await sha256(token), payload.sub).first<Record<string, any>>();
+  if (!row || row.revoked_at || Number(row.expires_at) <= Date.now() || Number(row.token_version) !== Number(payload.tv)) return undefined;
   return row.team_id;
 }
 
@@ -184,7 +187,7 @@ async function publicPayload(c: AppContext, page: Document, range: string) {
     if (range !== "latest") value.dailyChecks = await dailyChecks(c, page, monitor.id, RANGE_DAYS[range]!);
     output.push(value);
   }
-  const statusPage = await pageOutput(c, page);
+  const statusPage = { ...await pageOutput(c, page), subscriptionsAvailable: await subscriptionsAvailable(store, page) };
   const payload: Record<string, any> = { statusPage, monitors: output };
   if (page.groupMonitorsByTag) payload.monitorGroups = grouped.groups;
   if (range !== "latest") Object.assign(payload, { range, bucketTimezone: page.timezone || "Etc/UTC", checkTTLDays: settings.checkTTL });

@@ -28,6 +28,8 @@ const checkSchema = z.object({
 });
 const emailSchema = z.object({
   to: z.string().email().max(254), subject: z.string().min(1).max(500).refine(value => !/[\r\n]/.test(value)), html: z.string().max(500_000),
+  text: z.string().max(65_536).optional(),
+  headers: z.object({ "List-Unsubscribe": z.string().max(900).refine(value => !/[\r\n]/.test(value)).optional(), "List-Unsubscribe-Post": z.literal("List-Unsubscribe=One-Click").optional() }).strict().optional(),
   config: z.object({
     systemEmailHost: z.string().min(1).max(255), systemEmailPort: z.coerce.number().int().min(1).max(65535),
     systemEmailAddress: z.string().email().max(254), systemEmailDisplayName: z.string().max(200).optional(),

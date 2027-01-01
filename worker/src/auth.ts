@@ -111,9 +111,15 @@ export function registerAuthRoutes(app: any) {
       const row = await store.userByEmail(input.email);
       if (row) {
         const user = store.userEntity(row), token = randomToken();
-        await store.putDoc("recovery", { tokenHash: await sha256(token), userId: user.id, email: user.email, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), usedAt: null }, user.teamId);
-        const { sendRecoveryEmail } = await import("./notifications");
-        await sendRecoveryEmail(c.env, store, user, token, new URL(c.req.url).origin);
+        const recovery = await store.putDoc("recovery", { tokenHash: await sha256(token), userId: user.id, email: user.email, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), usedAt: null }, user.teamId);
+        try {
+          const { sendRecoveryEmail } = await import("./notifications");
+          await sendRecoveryEmail(c.env, store, user, token, new URL(c.req.url).origin);
+        } catch {
+          console.warn(JSON.stringify({ event: "password_recovery_delivery_failed", requestId: c.get("requestId") }));
+          try { await store.deleteDoc("recovery", recovery.id, user.teamId); }
+          catch { console.warn(JSON.stringify({ event: "password_recovery_cleanup_failed", requestId: c.get("requestId") })); }
+        }
       }
     }
     return c.json({ success: true, msg: "If the account exists, a password recovery email has been sent" });

@@ -1,9 +1,16 @@
 import jmespath from "jmespath";
+import { RE2JS } from "re2js";
 import { Store } from "./db";
 import type { Env } from "./env";
-import type { Check, Monitor } from "./types";
-import { decrypt, hmac, randomToken } from "./crypto";
-import { id, nowIso, validateTargetUrl } from "./utils";
+import { requiresProtocolProbe, type Check, type Monitor } from "./types";
+import { decrypt } from "./crypto";
+import { callProbe, resolveProbeNode } from "./probe-nodes";
+import { clampInt, id, nowIso, validateTargetUrl } from "./utils";
+import { checkPublicPort, MeasurementUnavailable, measurePublicPing } from "./public-network";
+import { checkPublicDns } from "./public-dns";
+import { checkGrpcWeb } from "./grpc-web";
+import { publicHttpsEndpoint, readLookupBody } from "./public-lookup-http";
+import { normalizeCaptureDocker } from "./capture-docker";
 
 export type ProbeResult = {
   status: boolean;
@@ -16,24 +23,6 @@ export type ProbeResult = {
   peerResponded?: boolean;
 };
 
-export async function callProbe(env: Env["Bindings"], operation: string, payload: Record<string, any>, timeoutMs = 45_000): Promise<any> {
-  if (!env.PROBE_URL || !env.PROBE_SECRET) throw new Error(`This feature requires the secure protocol probe (${operation})`);
-  const base = new URL(env.PROBE_URL);
-  if (base.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(base.hostname)) throw new Error("PROBE_URL must use HTTPS");
-  const body = JSON.stringify(payload), timestamp = String(Date.now()), nonce = randomToken(16);
-  const signature = await hmac(env.PROBE_SECRET, `${timestamp}.${nonce}.${body}`);
-  const response = await fetch(new URL(`/v1/${operation}`, base), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Checkmate-Timestamp": timestamp, "X-Checkmate-Nonce": nonce, "X-Checkmate-Signature": signature, "User-Agent": "Checkmate-Cloudflare/3.13.1" },
-    body,
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const text = await readLimited(response, 8_388_608);
-  let result: any;
-  try { result = JSON.parse(text); } catch { throw new Error(`Protocol probe returned an invalid response (${response.status})`); }
-  if (!response.ok) throw new Error(result?.error || `Protocol probe failed (${response.status})`);
-  return result;
-}
 
 async function resolveSecrets(store: Store, monitor: Monitor): Promise<Monitor> {
   const resolved = { ...monitor };
@@ -51,51 +40,42 @@ async function resolveProxy(store: Store, monitor: Monitor, settings: Record<str
   return proxy;
 }
 
-const readLimited = async (response: Response, maxBytes = 2_097_152) => {
-  if (!response.body) return "";
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  while (size < maxBytes) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    chunks.push(value);
-    size += value.byteLength;
-    if (size > maxBytes) { await reader.cancel(); throw new Error("Response body exceeded the 2 MiB inspection limit"); }
-  }
-  const merged = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
-  return new TextDecoder().decode(merged);
-};
+const readLimited = async (response: Response, maxBytes = 2_097_152) => new TextDecoder().decode(await readLookupBody(response, maxBytes));
 
 const isUpCode = (code: number, custom: number[]) => custom.includes(code) || (code >= 200 && code < 300);
 
-function matches(monitor: Monitor, payload: any, raw: string): { ok: boolean; message?: string } {
+export function matches(monitor: Monitor, payload: any, raw: string): { ok: boolean; message?: string } {
   if (!monitor.useAdvancedMatching && !monitor.jsonPath && !monitor.expectedValue) return { ok: true };
   let extracted = payload;
   if (monitor.jsonPath) {
     try { extracted = jmespath.search(payload, monitor.jsonPath); } catch { return { ok: false, message: "Invalid JSON path" }; }
   }
   if (!monitor.matchMethod || monitor.expectedValue === undefined) return { ok: true };
-  const actual = typeof extracted === "string" ? extracted : JSON.stringify(extracted);
+  const actual = !monitor.jsonPath && monitor.matchMethod === "regex" ? raw : typeof extracted === "string" ? extracted : JSON.stringify(extracted) ?? "";
   const expected = monitor.expectedValue;
   if (monitor.matchMethod === "equal") return { ok: actual === expected, message: actual === expected ? undefined : "Response value did not equal the expected value" };
   if (monitor.matchMethod === "include") return { ok: actual.includes(expected), message: actual.includes(expected) ? undefined : "Response did not include the expected value" };
-  return { ok: false, message: "Regular-expression matching must run on the secure RE2 probe" };
+  if (monitor.matchMethod === "regex") {
+    if (expected.length > 256 || actual.length > 16_384) return { ok: false, message: "Worker regex limit exceeded (256 pattern and 16384 input characters)" };
+    try {
+      const ok = RE2JS.compile(expected).test(actual);
+      return ok ? { ok } : { ok, message: "Response did not match the RE2 expression" };
+    } catch { return { ok: false, message: "Invalid RE2 expression" }; }
+  }
+  return { ok: false, message: "Unknown response match method" };
 }
 
-async function nativeHttp(monitor: Monitor): Promise<ProbeResult> {
+async function nativeHttp(monitor: Monitor, options?: { redirect?: RequestRedirect; maxBytes?: number }): Promise<ProbeResult> {
   const started = Date.now();
   try {
     const url = validateTargetUrl(monitor.url);
     const response = await fetch(url, {
       method: monitor.method,
       headers: { "User-Agent": "Checkmate/3.13.1", Accept: "*/*", ...(monitor.secret ? { Authorization: `Bearer ${monitor.secret}` } : {}) },
-      redirect: "follow",
+      redirect: options?.redirect ?? "follow",
       signal: AbortSignal.timeout(30_000),
     });
-    const raw = monitor.method === "HEAD" ? "" : await readLimited(response);
+    const raw = monitor.method === "HEAD" ? "" : await readLimited(response, options?.maxBytes ?? (monitor.matchMethod === "regex" ? 16_384 : undefined));
     const contentType = response.headers.get("content-type") || "";
     let payload: any = raw;
     if (/json|\+json/i.test(contentType) && raw) { try { payload = JSON.parse(raw); } catch { /* retain text */ } }
@@ -111,6 +91,18 @@ async function nativeHardware(monitor: Monitor): Promise<ProbeResult> {
   const result = await nativeHttp({ ...monitor, useAdvancedMatching: false, jsonPath: undefined, expectedValue: undefined });
   if (result.payload?.data) result.payload = { ...result.payload, ...result.payload.data };
   return result;
+}
+
+async function nativeCaptureDocker(monitor: Monitor): Promise<ProbeResult> {
+  if (!monitor.secret) throw new Error("Authenticated Capture HTTPS requires a secret");
+  const url = publicHttpsEndpoint(monitor.url);
+  url.searchParams.set("all", "true");
+  const result = await nativeHttp({ ...monitor, url: url.href, method: "GET", customUpCodes: [], useAdvancedMatching: false, jsonPath: undefined, expectedValue: undefined }, { redirect: "error", maxBytes: 65_536 });
+  if (!result.status) return result;
+  try { return { ...result, payload: normalizeCaptureDocker(result.payload) }; }
+  catch (error) {
+    return { ...result, status: false, code: 5000, payload: undefined, message: error instanceof Error ? error.message : "Invalid Capture Docker metrics" };
+  }
 }
 
 async function nativePageSpeed(monitor: Monitor, apiKey?: string): Promise<ProbeResult> {
@@ -143,12 +135,23 @@ export async function executeCheck(store: Store, source: Monitor): Promise<Check
   const settings = await store.settings(true), monitor = await resolveSecrets(store, source);
   const proxy = await resolveProxy(store, monitor, settings);
   let result: ProbeResult;
-  const nodeRequired = proxy || monitor.ignoreTlsErrors || monitor.matchMethod === "regex" || ["ping", "port", "game", "grpc", "docker", "dns"].includes(monitor.type);
+  const nodeRequired = proxy || monitor.ignoreTlsErrors || requiresProtocolProbe(monitor.type, monitor.url, monitor.dnsServer);
   const executionLocation = monitor.executionLocation === "node" || nodeRequired ? "node" : "worker";
   const configuredKey = settings.pagespeedApiKey?.startsWith("v1.") ? await decrypt(store.env.ENCRYPTION_KEY, settings.pagespeedApiKey) : settings.pagespeedApiKey || store.env.PAGESPEED_API_KEY;
   if (executionLocation === "node") {
-    result = await callProbe(store.env, "check", { monitor, proxy, ...(monitor.type === "pagespeed" && configuredKey ? { pagespeedApiKey: configuredKey } : {}) });
+    result = await callProbe(await resolveProbeNode(store, monitor.probeNodeId, "node-run monitors"), "check", { monitor, proxy, ...(monitor.type === "pagespeed" && configuredKey ? { pagespeedApiKey: configuredKey } : {}) });
     if (monitor.type === "hardware" && result.payload?.data) result.payload = { ...result.payload, ...result.payload.data };
+  } else if (monitor.type === "port") {
+    result = await checkPublicPort(monitor.url, monitor.port);
+  } else if (monitor.type === "ping") {
+    if (!store.env.GLOBALPING_TOKEN) throw new MeasurementUnavailable("Globalping is not configured");
+    result = await measurePublicPing(monitor.url, store.env.GLOBALPING_TOKEN);
+  } else if (monitor.type === "dns") {
+    result = await checkPublicDns(monitor, monitor.dnsServer || undefined);
+  } else if (monitor.type === "grpc") {
+    result = await checkGrpcWeb(monitor.url, monitor.port, monitor.grpcServiceName);
+  } else if (monitor.type === "docker") {
+    result = await nativeCaptureDocker(monitor);
   } else if (monitor.type === "pagespeed") {
     result = await nativePageSpeed(monitor, configuredKey);
   } else if (monitor.type === "hardware") result = await nativeHardware(monitor);
@@ -227,13 +230,17 @@ async function updateStats(store: Store, monitor: Monitor, check: Check) {
 
 async function transition(store: Store, monitor: Monitor, previousStatus: string, check: Check, breaches?: Record<string, boolean>) {
   const { sendMonitorNotification } = await import("./notifications");
+  const { enqueueStatusPageEvent } = await import("./subscribers");
+  const announce = (event: "down" | "up") => enqueueStatusPageEvent(store, monitor.teamId, [monitor.id], "status", { monitorId: monitor.id, monitorName: monitor.name, event, at: check.createdAt });
   if (monitor.status === "down" && previousStatus !== "down") {
     await store.putDoc("incidents", { monitorId: monitor.id, startTime: check.createdAt, endTime: null, status: false, message: check.message, statusCode: check.statusCode, resolutionType: null, resolvedBy: null, resolvedByEmail: null, comment: null }, monitor.teamId, monitor.id);
     await sendMonitorNotification(store, monitor, check, "down");
+    await announce("down");
   } else if (monitor.status === "up" && previousStatus === "down") {
     const incidents = await store.docs("incidents", monitor.teamId, monitor.id);
     for (const incident of incidents.filter(item => !item.status)) await store.putDoc("incidents", { ...incident, status: true, endTime: check.createdAt, resolutionType: "automatic" }, monitor.teamId, monitor.id);
     await sendMonitorNotification(store, monitor, check, "up");
+    await announce("up");
   } else if (monitor.status === "breached" && previousStatus !== "breached") await sendMonitorNotification(store, monitor, check, "breached", breaches);
   else if (monitor.status === "up" && previousStatus === "breached") await sendMonitorNotification(store, monitor, check, "resolved");
 }
@@ -280,7 +287,7 @@ export async function recordCheck(store: Store, source: Monitor, check: Check): 
         (monitor as any).hardwareBreaches = breaches;
       }
       if (status !== "down" && monitor.type === "docker" && check.containers) {
-        const breaching = check.containers.some(container => (monitor.dockerAlertOnStopped && !container.running) || (monitor.dockerAlertOnUnhealthy && container.health === "unhealthy"));
+        const breaching = check.containers.some(container => (monitor.dockerAlertOnStopped && ["exited", "dead"].includes(container.state)) || (monitor.dockerAlertOnUnhealthy && container.health === "unhealthy"));
         if (breaching) status = "breached"; else if (status === "breached") status = "up";
       }
     }
@@ -314,6 +321,11 @@ export async function runMonitor(store: Store, monitor: Monitor): Promise<void> 
     await recordCheck(store, monitor, check);
     if (monitor.geoCheckEnabled && ["http", "ping"].includes(monitor.type)) await runGeoCheck(store, monitor);
   } catch (error) {
+    if (error instanceof MeasurementUnavailable) {
+      console.warn(JSON.stringify({ event: "monitor_measurement_unavailable", monitorId: monitor.id, message: error.message }));
+      await store.updateMonitor(monitor.id, monitor.teamId, { nextCheckAt: Date.now() + Math.max(60_000, monitor.interval) });
+      return;
+    }
     const timestamp = nowIso(), check: Check = { id: id(), metadata: { monitorId: monitor.id, teamId: monitor.teamId, type: monitor.type }, status: false, responseTime: 0, statusCode: 5000, message: error instanceof Error ? error.message : String(error), createdAt: timestamp, updatedAt: timestamp };
     await recordCheck(store, monitor, check);
   }
@@ -340,7 +352,7 @@ async function runGeoCheck(store: Store, monitor: Monitor) {
 }
 
 export async function runDueMonitors(env: Env["Bindings"]): Promise<{ processed: number; failed: number; claimed: number }> {
-  const store = new Store(env), batchSize = Math.min(500, Math.max(1, Number(env.CHECK_BATCH_SIZE || 100))), concurrency = Math.min(6, Math.max(1, Number(env.CHECK_CONCURRENCY || 6)));
+  const store = new Store(env), batchSize = clampInt(env.CHECK_BATCH_SIZE, 4, 1, 500), concurrency = clampInt(env.CHECK_CONCURRENCY, 2, 1, 6);
   const candidates = await store.dueMonitors(batchSize, Date.now()), monitors: Monitor[] = [];
   for (const candidate of candidates) {
     const claimed = await store.claimMonitor(candidate, Date.now() + 5 * 60_000);

@@ -72,7 +72,7 @@ npm run check:release
 ### Deployment and source control
 
 - `worker/wrangler.jsonc` is the sanitized public template. Keep account-specific values out of Git.
-- Private repository-linked builds may provide `CHECKMATE_D1_DATABASE_ID`, `CHECKMATE_R2_BUCKET_NAME`, `CHECKMATE_CLIENT_HOST`, `CHECKMATE_PROBE_URL`, and `CHECKMATE_RETENTION_DAYS`. The configuration script applies these without printing values.
+- Private repository-linked builds may provide `CHECKMATE_D1_DATABASE_ID`, `CHECKMATE_R2_BUCKET_NAME`, `CHECKMATE_CLIENT_HOST`, `CHECKMATE_PROBE_URL`, `CHECKMATE_PROBE_VPC_SERVICES`, and `CHECKMATE_RETENTION_DAYS`. The configuration script applies these without printing values.
 - `npm run deploy` builds, rejects local/example production origins, applies migrations, and deploys. Do not add an unguarded production deployment to pull-request CI.
 - Do not overwrite a live database binding or dashboard-specific runtime setting with template defaults. Verify build settings before every production connection or deployment.
 - Preserve unrelated Cloudflare settings when changing build configuration. Secret values are not retrievable and must never be invented.

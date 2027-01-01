@@ -57,6 +57,7 @@ export const statusPageSchema = z.object({
 	showUptimePercentage: z.boolean().register(statusPageStepRegistry, { step: 1 }),
 	showAdminLoginLink: z.boolean().register(statusPageStepRegistry, { step: 1 }),
 	showInfrastructure: z.boolean().register(statusPageStepRegistry, { step: 1 }),
+	subscriptionsEnabled: z.boolean().register(statusPageStepRegistry, { step: 1 }),
 	groupMonitorsByTag: z.boolean(),
 	tagGroupOrder: z.array(z.string()).max(1000),
 	hiddenTagIds: z.array(z.string()).max(1000),

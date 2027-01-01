@@ -33,12 +33,31 @@ This is intentional abuse protection. Wait for the rate-limit window and retry o
 - Confirm the Worker still has the `* * * * *` Cron Trigger.
 - Use the administrative queue flush for a controlled immediate test.
 - Review due-monitor batch size, concurrency, timeouts, and your plan's outbound-subrequest/CPU limits.
-- For node-routed checks, verify Tunnel reachability, `PROBE_URL`, independent `PROBE_SECRET`, host clock synchronization, and an actual signed check—not only `/livez`.
+- For node-routed checks, use **Test** in Settings → Private nodes and verify Tunnel or Workers VPC reachability, the node origin, the node's independent `PROBE_SECRET`, host clock synchronization, and an actual signed check—not only `/livez`.
 - Check whether paused/non-due monitors or retention behavior explains missing results.
 
 ## SMTP, invitations, or recovery email fail
 
-Workers cannot open arbitrary SMTP TCP connections. Configure the private node, `PROBE_URL`, and `PROBE_SECRET`, then configure SMTP in application settings. Verify network access and authentication from the node to the mail provider. Other supported HTTPS notification transports do not require SMTP.
+Under **Settings → Email**, select a delivery method and use **Send Test Email** before relying on alerts, invitations, or password recovery. A successful test means the mail service accepted the message, not that it reached the inbox. Credentials are write-only and encrypted using `ENCRYPTION_KEY`.
+
+**Direct SMTP (Cloudflare Worker)** works without a private node or an extra Worker binding. It uses Cloudflare outbound TCP sockets, either with implicit TLS or mandatory STARTTLS. Enter a public DNS hostname with a valid publicly trusted certificate. There is no plaintext fallback or certificate-validation override. Port **25 is unsupported** on Workers. Some SMTP providers may reject Worker egress or require an address they have authorized for sending; consult your provider's rules.
+
+| Provider | SMTP hostname | Port and TLS mode | Authentication |
+|---|---|---|---|
+| [Google / Gmail](https://support.google.com/a/answer/176600) | `smtp.gmail.com` | 465 implicit TLS or 587 STARTTLS | Full Google address and app password, if allowed by account policy |
+| [iCloud Mail](https://support.apple.com/en-us/102525) | `smtp.mail.me.com` | 587 STARTTLS | Full iCloud Mail address and app-specific password |
+| [Outlook.com](https://support.microsoft.com/en-us/outlook/pop-imap-and-smtp-settings-for-outlook-com) | `smtp-mail.outlook.com` | 587 STARTTLS | Full Microsoft mailbox address and XOAUTH2 |
+| [Microsoft 365 / Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365) | `smtp.office365.com` | 587 STARTTLS | XOAUTH2; authenticated SMTP submission must be permitted for the mailbox |
+| [Yahoo Mail](https://help.yahoo.com/kb/SLN4075.html) | `smtp.mail.yahoo.com` | 465 implicit TLS | Full Yahoo address and app password |
+| [Fastmail](https://www.fastmail.com/help/articles/360060591153/) | `smtp.fastmail.com` | 465 implicit TLS | Full Fastmail username and an app password on a plan with SMTP access |
+
+For unattended Microsoft SMTP, choose **Microsoft OAuth2 with Worker bindings**. In Microsoft Entra, use an app registration that supports the mailbox's account type. Complete Microsoft's authorization flow outside Checkmate to obtain a refresh token with [delegated SMTP access and `offline_access`](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth). In Cloudflare, set Worker bindings `MICROSOFT_SMTP_CLIENT_ID` (application ID), `MICROSOFT_SMTP_REFRESH_TOKEN` (secret), and `MICROSOFT_SMTP_CLIENT_SECRET` (secret, only for a confidential client). Do not put secret values in source or application settings. The Worker exchanges the configured refresh token at Microsoft's fixed `consumers` (Outlook.com) or `common` (Microsoft 365) token endpoint. Checkmate does not implement Microsoft sign-in or persist rotated refresh tokens; replace the configured refresh token if Microsoft revokes or expires it.
+
+Alternatively, **Manual OAuth2 access token** accepts a token for the delegated SMTP scope (`https://outlook.office.com/SMTP.Send`), not an account password or a Microsoft Graph token. Manually entered access tokens are not refreshed. Presets reflect provider documentation; delivery to these third-party services was not live-tested.
+
+**Resend (HTTPS API)** also works without a private node or extra Worker binding. Create a sending API key, [verify your sending domain](https://resend.com/docs/dashboard/domains/introduction), set a sender on that domain, and enter the key in Email settings. Worker and [Resend plan limits](https://resend.com/pricing) apply separately. Resend's test-domain sender cannot deliver to arbitrary recipients.
+
+**SMTP via private monitoring node (legacy)** remains the default for existing configurations that already specify an SMTP host. Keep it for node-only relays, and verify the default private node, its secret, and the probe's network access. To migrate, select a new delivery method and enter its credential again; Checkmate does not reuse stored credentials across transports or different SMTP endpoints. Other supported HTTPS notification channels do not require email.
 
 ## Status custom domain shows the admin panel or not found
 
@@ -63,7 +82,7 @@ Stop a suspect build before deployment where possible. Verify the active D1 bind
 
 - `JWT_SECRET`: rotating invalidates existing tokens; users must log in again.
 - `ENCRYPTION_KEY`: back it up offline. Losing it makes stored encrypted credentials unrecoverable. Rotating requires re-entering encrypted integration/monitor credentials.
-- `PROBE_SECRET`: update Worker and node together with an independent value; expect checks to fail during mismatch.
+- `PROBE_SECRET`: update the node's secret in Settings → Private nodes (or the legacy Worker secret) and the probe together with an independent value; expect checks to fail during mismatch.
 - Invitation/recovery/heartbeat tokens: use the provided revocation, expiration, or rotation mechanisms rather than editing hashes in D1.
 
 Secrets cannot be retrieved from Cloudflare after creation. Do not invent missing values during automation.

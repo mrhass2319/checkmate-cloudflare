@@ -3,7 +3,7 @@
   "name": "checkmate",
   "main": "./src/index.ts",
   "compatibility_date": "2026-11-02",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "assets": {
     "directory": "../client/dist",
     "binding": "ASSETS",
@@ -20,9 +20,10 @@
   "vars": {
     "CLIENT_HOST": "http://127.0.0.1:8787",
     "TOKEN_TTL_SECONDS": "43200",
-    "CHECK_BATCH_SIZE": "100",
-    "CHECK_CONCURRENCY": "6",
+    "CHECK_BATCH_SIZE": "4",
+    "CHECK_CONCURRENCY": "2",
     "CHECK_TIMEOUT_MS": "30000",
+    "SUBSCRIBER_EMAIL_BATCH": "5",
     "RETENTION_DAYS": "30",
     "TELEMETRY_ENABLED": "false",
     "STATUS_PAGE_THEMES_ENABLED": "true"
